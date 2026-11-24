@@ -596,13 +596,14 @@ test('retireOne 执行中任务后 destroy 不再触发 abort_signal', async () 
   expect(abort_calls).toEqual(['outside'])
 })
 
-test('sig_processor_will_process 中 destroy：终态后 timer 不再触发', async () => {
+test('sig_processor_will_process 中 destroy：不再调用 processor，终态后 timer 不再触发', async () => {
   const sigProcessed = vi.fn()
   let destroyed = false
-
-  const con = Conveyor(async () => {
+  const processor = vi.fn(async () => {
     await sleep(100)
   })
+
+  const con = Conveyor(processor)
 
   con.setProcessingTimeout(50)
   con.signals.sig_processor_processed.receive(sigProcessed)
@@ -618,11 +619,58 @@ test('sig_processor_will_process 中 destroy：终态后 timer 不再触发', as
 
   expect(await p).toEqual({ scene: 'destroyed/in_processing' })
   expect(con.getTaskStatus(taskId)).toBe('destroyed/in_processing')
+  expect(processor).not.toHaveBeenCalled()
 
   await vi.advanceTimersByTimeAsync(100)
 
   expect(con.getTaskStatus(taskId)).toBe('destroyed/in_processing')
-  expect(sigProcessed).toHaveBeenCalledTimes(1)
+  expect(sigProcessed).not.toHaveBeenCalled()
+})
+
+test('sig_processor_will_process 中 retire：不再调用 processor', async () => {
+  const processor = vi.fn(async () => {})
+  const con = Conveyor(processor)
+
+  con.signals.sig_processor_will_process.receive(id => {
+    con.retireOne(id)
+  })
+
+  const p = con.send(1)
+  const taskId = Conveyor.getTaskIDByPromise(p)!
+
+  expect(await p).toEqual({ scene: 'retired/in_processing' })
+  expect(processor).not.toHaveBeenCalled()
+  expect(con.getTaskStatus(taskId)).toBe('retired/in_processing')
+})
+
+test('processor 同步 destroy 时，同批后续任务不再启动', async () => {
+  const calls: number[] = []
+
+  const con = Conveyor(async (n: number) => {
+    calls.push(n)
+    if (n === 1) {
+      con.destroy()
+    }
+    await sleep(100)
+  })
+
+  con.setValve(2)
+  con.setValve(0)
+
+  const p1 = con.send(1)
+  const p2 = con.send(2)
+  const taskId1 = Conveyor.getTaskIDByPromise(p1)!
+  const taskId2 = Conveyor.getTaskIDByPromise(p2)!
+
+  con.setValve(2)
+
+  expect(await p1).toEqual({ scene: 'destroyed/in_processing' })
+  expect(await p2).toEqual({ scene: 'destroyed/in_waiting' })
+  expect(calls).toEqual([1])
+  expect(con.getTaskStatus(taskId1)).toBe('destroyed/in_processing')
+  expect(con.getTaskStatus(taskId2)).toBe('destroyed/in_waiting')
+
+  await vi.advanceTimersByTimeAsync(100)
 })
 
 test('destroy 排队任务结算 destroyed/in_waiting，processing 任务结算 destroyed/in_processing', async () => {

@@ -282,49 +282,68 @@ export function Conveyor<Payload, ProcessorReturn>(
         }
       })
 
+      const execProcessor = () => {
+        let promiseMiddle: Promise<ProcessorReturn>
+        try {
+          promiseMiddle = Promise.resolve(
+            processor(task.payload, { id: task.id, abort_signal })
+          )
+        } catch (error) {
+          promiseMiddle = Promise.reject(error)
+        }
+
+        promiseMiddle.then(return_value => {
+          if (taskIsProcessing(task.id)) {
+            setTaskStatus(task.id, 'done')
+            triggerDoneSignal(task.id, {
+              scene: 'done',
+              return_value
+            })
+            signals.sig_processor_done.trigger(task.id)
+          }
+        }).catch(error => {
+          if (taskIsProcessing(task.id)) {
+            setTaskStatus(task.id, 'failure')
+            triggerDoneSignal(task.id, {
+              scene: 'processor_failure',
+              error
+            })
+            signals.sig_processor_failure.trigger({
+              task_id: task.id,
+              error,
+            })
+          }
+        }).finally(() => {
+          if (!isProcessingTimeout()) {
+            processingTimer.stop(task.id)
+            cancelDestroyedWatcher()
+            processing_slots.delete(task)
+            signals.sig_processor_processed.trigger(task.id)
+            startProcessing()
+          }
+        })
+      }
+
       task[sym_hook_willProcess]()
 
       signals.sig_processor_will_process.trigger(task.id)
 
-      let promiseMiddle: Promise<ProcessorReturn>
-      try {
-        promiseMiddle = Promise.resolve(
-          processor(task.payload, { id: task.id, abort_signal })
-        )
-      } catch (error) {
-        promiseMiddle = Promise.reject(error)
+      // 这里再判断 isDestroy() / taskIsProcessing()，是因为上面刚触发了
+      // sig_processor_will_process，它的 handler 可能同步调用 destroy() 或
+      // retireOne()：
+      // - destroy() 之后不能再启动 processor；
+      // - retireOne() 之后任务已不在 processing，也不能再启动 processor。
+      if (isDestroy()) {
+        cancelDestroyedWatcher()
+        waitingTimer.stop(task.id)
+        processingTimer.stop(task.id)
+        processing_slots.delete(task)
+      } else if (!taskIsProcessing(task.id)) {
+        cancelDestroyedWatcher()
+        processing_slots.delete(task)
+      } else {
+        execProcessor()
       }
-
-      promiseMiddle.then(return_value => {
-        if (taskIsProcessing(task.id)) {
-          setTaskStatus(task.id, 'done')
-          triggerDoneSignal(task.id, {
-            scene: 'done',
-            return_value
-          })
-          signals.sig_processor_done.trigger(task.id)
-        }
-      }).catch(error => {
-        if (taskIsProcessing(task.id)) {
-          setTaskStatus(task.id, 'failure')
-          triggerDoneSignal(task.id, {
-            scene: 'processor_failure',
-            error
-          })
-          signals.sig_processor_failure.trigger({
-            task_id: task.id,
-            error,
-          })
-        }
-      }).finally(() => {
-        if (!isProcessingTimeout()) {
-          processingTimer.stop(task.id)
-          cancelDestroyedWatcher()
-          processing_slots.delete(task)
-          signals.sig_processor_processed.trigger(task.id)
-          startProcessing()
-        }
-      })
     }
   }
 

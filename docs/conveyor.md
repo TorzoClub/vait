@@ -69,6 +69,7 @@ for (const result of results) {
 5. **调度**：调用内部 `startProcessing`。只要正在处理的任务数小于并发上限且有积压，就按并发上限取出任务：
    - 状态置为 `processing`；
    - 触发 `sig_processor_will_process`；
+   - 调用 processor 前再次检查 Conveyor 是否已销毁、任务是否仍处于 `processing`；已销毁或已退役的任务不会启动 processor；
    - 调用 `processor(payload, { id, abort_signal })`；
    - 挂处理超时。
 6. **结算**：processor 成功、失败、处理超时、被退役或被销毁时，按对应路径结算结果，并在需要时继续调度后面的任务。
@@ -262,7 +263,7 @@ await con.send(1).catch(err => {
 
 - 排队退役、等待超时、`destroy` 掉排队任务：只结算 `send()`（都会 resolve），不会触发 `sig_processor_processed`。
 - 处理超时：不会触发 `sig_processor_processed`，也不会触发 `sig_processor_failure`（即使 processor 之后抛错）。
-- 执行中退役 / 销毁：`send()` 已在退役/销毁时结算；processor 后续的 resolve / reject 会被忽略，不会触发 `sig_processor_done` / `sig_processor_failure`，但 processor 真正结束时仍会触发 `sig_processor_processed`。
+- 执行中退役 / 销毁：`send()` 已在退役/销毁时结算；processor 后续的 resolve / reject 会被忽略，不会触发 `sig_processor_done` / `sig_processor_failure`。如果 processor 已经启动，它真正结束时仍会触发 `sig_processor_processed`；在 `sig_processor_will_process` 中被 retire / destroy 的任务不会启动 processor，也不会触发 `sig_processor_processed`。
 
 > `Signal` 的通用语义：同步触发、按注册顺序执行；`trigger` 会忽略监听器异常并 `console.warn`，需要抛出时使用 `triggerCareError`。详见 [信号](./signal.md)。
 
