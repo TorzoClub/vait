@@ -19,7 +19,6 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 // ============================================================================
 
 test('基础发送与成功流程，并触发所有基础 Signal', async () => {
-  const sigSendBefore = vi.fn()
   const sigWillProcess = vi.fn()
   const sigDone = vi.fn()
   const sigProcessed = vi.fn()
@@ -29,14 +28,11 @@ test('基础发送与成功流程，并触发所有基础 Signal', async () => {
     return `processed-${payload}`
   })
 
-  con.signals.sig_send_before.receive(sigSendBefore)
   con.signals.sig_processor_will_process.receive(sigWillProcess)
   con.signals.sig_processor_done.receive(sigDone)
   con.signals.sig_processor_processed.receive(sigProcessed)
 
   const sendPromise = con.send('A')
-
-  expect(sigSendBefore).toHaveBeenCalledWith('A')
 
   // 推进时间，让 processor 执行完毕
   await vi.advanceTimersByTimeAsync(100)

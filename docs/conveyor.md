@@ -62,7 +62,7 @@ for (const result of results) {
 
 一次 `send` 的完整流程如下：
 
-1. **入口与前置信号**：`send(payload)` 先经过销毁守卫，然后触发 `signals.sig_send_before`。
+1. **入口**：`send(payload)` 先经过销毁守卫。
 2. **背压检查**：当前积压数 `>=` 积压上限时，立即返回 `{ scene: 'overflow' }`，不创建任务。
 3. **创建任务**：分配 Symbol 作为 TaskID，记录 payload，创建结果通道（done signal），把任务放入积压，状态置为 `waiting`。
 4. **挂等待超时**：如果启用了等待超时，为这个任务挂一个定时器；超时后把它从积压移除并以 `timeout/in_waiting` 结算。
@@ -81,7 +81,6 @@ for (const result of results) {
 
 ```
 send(payload)
-   │  sig_send_before
    │  积压满？ ──是──► { scene: 'overflow' }
    ▼
 [waiting] ──等待超时──► [timeout/in_waiting] ──► send resolve
@@ -250,11 +249,10 @@ await con.send(1).catch(err => {
 
 ## 信号
 
-`signals` 上是五个 `Signal`，`receive` 返回取消函数：
+`signals` 上是四个 `Signal`，`receive` 返回取消函数：
 
 | 信号 | payload | 触发时机 |
 | --- | --- | --- |
-| `sig_send_before` | `payload` | 每次 `send` 进入内部流程后、积压检查前；溢出时也会触发 |
 | `sig_processor_will_process` | `TaskID` | 任务出队、调用 processor 前 |
 | `sig_processor_done` | `TaskID` | processor 正常 resolve，且任务没有被退役、销毁或处理超时 |
 | `sig_processor_failure` | `{ task_id, error }` | processor 抛错 / reject，且任务没有被退役、销毁或处理超时 |

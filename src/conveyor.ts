@@ -80,11 +80,10 @@ type Processor<Payload, ProcessorReturn> = (
   }
 ) => Promise<ProcessorReturn>
 
-type ConveyorSignals<Payload> = Readonly<{
+type ConveyorSignals = Readonly<{
   sig_processor_failure: Signal<{ task_id: TaskID, error: unknown }>
   sig_processor_will_process: Signal<TaskID>
   sig_processor_processed: Signal<TaskID>
-  sig_send_before: Signal<Payload>
   sig_processor_done: Signal<TaskID>
 }>
 
@@ -116,7 +115,7 @@ export type ConveyorInstance<Payload, ProcessorReturn> = Readonly<{
 
   destroy(): void
 
-  signals: ConveyorSignals<Payload>
+  signals: ConveyorSignals
 }>
 
 function allocTaskID(): TaskID {
@@ -167,11 +166,10 @@ export function Conveyor<Payload, ProcessorReturn>(
     throw new ConveyorError('Internal', 'This Conveyor is destroyed', {})
   })
 
-  const signals: ConveyorSignals<Payload> = Object.freeze({
+  const signals: ConveyorSignals = Object.freeze({
     sig_processor_failure: Signal<{ task_id: TaskID, error: unknown }>(),
     sig_processor_will_process: Signal<TaskID>(),
     sig_processor_processed: Signal<TaskID>(),
-    sig_send_before: Signal<Payload>(),
     sig_processor_done: Signal<TaskID>(),
   })
 
@@ -358,7 +356,6 @@ export function Conveyor<Payload, ProcessorReturn>(
   }
 
   const __internalSend = WithDestroy((payload: Payload) => {
-    signals.sig_send_before.trigger(payload)
     if (isSwamped()) {
       return Promise.resolve(__overflow_result)
     } else {
