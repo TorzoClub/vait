@@ -80,21 +80,21 @@ type Processor<Payload, ProcessorReturn> = (
   }
 ) => Promise<ProcessorReturn>
 
-type ConveyorSignals = Readonly<{
-  sig_processor_failure: Signal<{ task_id: TaskID, error: unknown }>
-  sig_processor_will_process: Signal<TaskID>
-  sig_processor_processed: Signal<TaskID>
-  sig_processor_done: Signal<TaskID>
-}>
-
 const sym_hook_willProcess = Symbol('sym_hook_willProcess')
 
-type Task<Payload> = {
+type Task<Payload> = Readonly<{
   id: TaskID
   payload: Payload
 
   [sym_hook_willProcess]: () => void
-}
+}>
+
+type ConveyorSignals<Payload> = Readonly<{
+  sig_processor_failure: Signal<{ task: Task<Payload>, error: unknown }>
+  sig_processor_will_process: Signal<Task<Payload>>
+  sig_processor_processed: Signal<Task<Payload>>
+  sig_processor_done: Signal<Task<Payload>>
+}>
 
 export type ConveyorInstance<Payload, ProcessorReturn> = Readonly<{
   setValve(n: number): void
@@ -115,7 +115,7 @@ export type ConveyorInstance<Payload, ProcessorReturn> = Readonly<{
 
   destroy(): void
 
-  signals: ConveyorSignals
+  signals: ConveyorSignals<Payload>
 }>
 
 function allocTaskID(): TaskID {
@@ -166,11 +166,11 @@ export function Conveyor<Payload, ProcessorReturn>(
     throw new ConveyorError('Internal', 'This Conveyor is destroyed', {})
   })
 
-  const signals: ConveyorSignals = Object.freeze({
-    sig_processor_failure: Signal<{ task_id: TaskID, error: unknown }>(),
-    sig_processor_will_process: Signal<TaskID>(),
-    sig_processor_processed: Signal<TaskID>(),
-    sig_processor_done: Signal<TaskID>(),
+  const signals: ConveyorSignals<Payload> = Object.freeze({
+    sig_processor_failure: Signal<{ task: Task<Payload>, error: unknown }>(),
+    sig_processor_will_process: Signal<Task<Payload>>(),
+    sig_processor_processed: Signal<Task<Payload>>(),
+    sig_processor_done: Signal<Task<Payload>>(),
   })
 
   const waitingTimer = ConveyorTimer<TaskID>()
@@ -299,7 +299,7 @@ export function Conveyor<Payload, ProcessorReturn>(
               scene: 'done',
               return_value
             })
-            signals.sig_processor_done.trigger(task.id)
+            signals.sig_processor_done.trigger(task)
           }
         }).catch(error => {
           if (taskIsProcessing(task.id)) {
@@ -308,17 +308,14 @@ export function Conveyor<Payload, ProcessorReturn>(
               scene: 'processor_failure',
               error
             })
-            signals.sig_processor_failure.trigger({
-              task_id: task.id,
-              error,
-            })
+            signals.sig_processor_failure.trigger({ task, error })
           }
         }).finally(() => {
           if (!isProcessingTimeout()) {
             processingTimer.stop(task.id)
             cancelDestroyedWatcher()
             processing_slots.delete(task)
-            signals.sig_processor_processed.trigger(task.id)
+            signals.sig_processor_processed.trigger(task)
             startProcessing()
           }
         })
@@ -326,7 +323,7 @@ export function Conveyor<Payload, ProcessorReturn>(
 
       task[sym_hook_willProcess]()
 
-      signals.sig_processor_will_process.trigger(task.id)
+      signals.sig_processor_will_process.trigger(task)
 
       // 这里再判断 isDestroy() / taskIsProcessing()，是因为上面刚触发了
       // sig_processor_will_process，它的 handler 可能同步调用 destroy() 或
@@ -380,13 +377,13 @@ export function Conveyor<Payload, ProcessorReturn>(
     } else {
       let $_cancelDestroyedWatcherInSend: () => void = () => {}
 
-      const task = {
+      const task = Object.freeze({
         id: allocTaskID(),
         payload,
         [sym_hook_willProcess]() {
           $_cancelDestroyedWatcherInSend()
         }
-      }
+      })
 
       const done_signal = getDoneSignal(task.id)
 

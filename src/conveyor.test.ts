@@ -33,6 +33,11 @@ test('基础发送与成功流程，并触发所有基础 Signal', async () => {
   con.signals.sig_processor_processed.receive(sigProcessed)
 
   const sendPromise = con.send('A')
+  const [task] = con.getProcessing()
+
+  expect(task.payload).toBe('A')
+  expect(Object.isFrozen(task)).toBe(true)
+  expect(sigWillProcess.mock.calls[0][0]).toBe(task)
 
   // 推进时间，让 processor 执行完毕
   await vi.advanceTimersByTimeAsync(100)
@@ -42,7 +47,9 @@ test('基础发送与成功流程，并触发所有基础 Signal', async () => {
   expect(result).toEqual({ scene: 'done', return_value: 'processed-A' })
   expect(sigWillProcess).toHaveBeenCalledTimes(1)
   expect(sigDone).toHaveBeenCalledTimes(1)
+  expect(sigDone.mock.calls[0][0]).toBe(task)
   expect(sigProcessed).toHaveBeenCalledTimes(1)
+  expect(sigProcessed.mock.calls[0][0]).toBe(task)
 })
 
 // ============================================================================
@@ -631,7 +638,7 @@ test('sig_processor_will_process 中 retire：不再调用 processor', async () 
   const processor = vi.fn(async () => {})
   const con = Conveyor(processor)
 
-  con.signals.sig_processor_will_process.receive(id => {
+  con.signals.sig_processor_will_process.receive(({ id }) => {
     con.retireOne(id)
   })
 
@@ -641,6 +648,36 @@ test('sig_processor_will_process 中 retire：不再调用 processor', async () 
   expect(await p).toEqual({ scene: 'retired/in_processing' })
   expect(processor).not.toHaveBeenCalled()
   expect(con.getTaskStatus(taskId)).toBe('retired/in_processing')
+})
+
+test('will_process 中 retire 偶数 payload，processor 只收到奇数', async () => {
+  const arr: number[] = []
+  const retired_arr: number[] = []
+
+  const con = Conveyor<number, void>(async (payload) => {
+    arr.push(payload)
+  })
+
+  con.setValve(1)
+  con.signals.sig_processor_will_process.receive(({ id, payload }) => {
+    if (payload % 2 === 0) {
+      con.retireOne(id)
+      retired_arr.push(payload)
+    }
+  })
+
+  const tasks = Array.from({ length: 10 }, (_, i) => con.send(i))
+  const results = await Promise.all(tasks)
+
+  expect(arr).toEqual([1, 3, 5, 7, 9])
+  expect(retired_arr).toEqual([0, 2, 4, 6, 8])
+  expect(results.map(result => result.scene)).toEqual([
+    'retired/in_processing', 'done',
+    'retired/in_processing', 'done',
+    'retired/in_processing', 'done',
+    'retired/in_processing', 'done',
+    'retired/in_processing', 'done',
+  ])
 })
 
 test('processor 同步 destroy 时，同批后续任务不再启动', async () => {
@@ -740,7 +777,8 @@ test('processor 抛出异常返回 processor_failure，不污染事件循环', a
   }
 
   expect(sigFailure).toHaveBeenCalledTimes(1)
-  expect(sigFailure.mock.calls[0][0].task_id).toBeDefined()
+  expect(sigFailure.mock.calls[0][0].task.id).toBeDefined()
+  expect(sigFailure.mock.calls[0][0].task.payload).toBe(1)
   expect(sigFailure.mock.calls[0][0].error).toBe(presetError)
 })
 
@@ -1195,7 +1233,7 @@ test('队列排空与 FIFO：valve=3 下 50 个任务按 send 顺序出队并全
   expect(con.getState()).toBe('idle')
 })
 
-test('processor 失败不阻断队列，done / failure / processed 信号按任务触发并携带 TaskID', async () => {
+test('processor 失败不阻断队列，done / failure / processed 信号按任务触发并携带 Task', async () => {
   const err = new Error('failure in the middle')
   const sigWillProcess = vi.fn()
   const sigDone = vi.fn()
@@ -1232,13 +1270,26 @@ test('processor 失败不阻断队列，done / failure / processed 信号按任�
   expect(con.getTaskStatus(id1)).toBe('failure')
   expect(con.getTaskStatus(id2)).toBe('done')
 
-  expect(sigWillProcess.mock.calls.map(call => call[0])).toEqual([id0, id1, id2])
+  const will_tasks = sigWillProcess.mock.calls.map(call => call[0])
+  expect(will_tasks.map(task => task.id)).toEqual([id0, id1, id2])
+  expect(will_tasks.map(task => task.payload)).toEqual([0, 1, 2])
+
   // 失败任务不应触发 done，成功任务也不应触发 failure
-  expect(sigDone.mock.calls.map(call => call[0])).toEqual([id0, id2])
+  expect(sigDone).toHaveBeenCalledTimes(2)
+  expect(sigDone.mock.calls[0][0]).toBe(will_tasks[0])
+  expect(sigDone.mock.calls[1][0]).toBe(will_tasks[2])
+
   expect(sigFailure).toHaveBeenCalledTimes(1)
-  expect(sigFailure).toHaveBeenCalledWith({ task_id: id1, error: err })
+  const failure_arg = sigFailure.mock.calls[0][0]
+  expect(failure_arg.task).toBe(will_tasks[1])
+  expect(failure_arg.task.payload).toBe(1)
+  expect(failure_arg.error).toBe(err)
+
   // PROCESSED 在成功与失败路径都会触发（对齐 Queue 的 finally 语义）
-  expect(sigProcessed.mock.calls.map(call => call[0])).toEqual([id0, id1, id2])
+  expect(sigProcessed).toHaveBeenCalledTimes(3)
+  expect(sigProcessed.mock.calls[0][0]).toBe(will_tasks[0])
+  expect(sigProcessed.mock.calls[1][0]).toBe(will_tasks[1])
+  expect(sigProcessed.mock.calls[2][0]).toBe(will_tasks[2])
 })
 
 test('动态调整 Valve：提高立即补位，降低只限制新派发且不打断已在执行的任务', async () => {

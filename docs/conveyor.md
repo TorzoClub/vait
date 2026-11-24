@@ -254,10 +254,12 @@ await con.send(1).catch(err => {
 
 | 信号 | payload | 触发时机 |
 | --- | --- | --- |
-| `sig_processor_will_process` | `TaskID` | 任务出队、调用 processor 前 |
-| `sig_processor_done` | `TaskID` | processor 正常 resolve，且任务没有被退役、销毁或处理超时 |
-| `sig_processor_failure` | `{ task_id, error }` | processor 抛错 / reject，且任务没有被退役、销毁或处理超时 |
-| `sig_processor_processed` | `TaskID` | 任务结束后的 `finally` 中，且**不是处理超时**路径 |
+| `sig_processor_will_process` | `Task<Payload>` | 任务出队、调用 processor 前 |
+| `sig_processor_done` | `Task<Payload>` | processor 正常 resolve，且任务没有被退役、销毁或处理超时 |
+| `sig_processor_failure` | `{ task: Task<Payload>, error: unknown }` | processor 抛错 / reject，且任务没有被退役、销毁或处理超时 |
+| `sig_processor_processed` | `Task<Payload>` | 任务结束后的 `finally` 中，且**不是处理超时**路径 |
+
+信号直接复用内部 task 对象（包含 `id` / `payload`），不会为每次触发创建新对象；task 已 `Object.freeze`，只读使用。`sig_processor_failure` 额外携带 `error`，不会把 error 写入 task。
 
 不在上述时机的场景：
 
@@ -345,7 +347,7 @@ const result = await promise
 
 `ConveyorInstance` 是 `Readonly` 类型，对应的运行时实例也已 `Object.freeze`；不要尝试替换实例方法或属性。
 
-`TaskID` 与 `Task` 是内部类型，没有从包入口导出；信号回调中的 `TaskID` 以 Symbol 形式传递，通常不需要显式标注类型。
+`TaskID` 与 `Task` 是内部类型，没有从包入口导出；信号回调收到 `Task<Payload>` 对象，可通过 `task.id` 取得 TaskID（Symbol），通过 `task.payload` 取得原始 payload。
 
 ---
 
