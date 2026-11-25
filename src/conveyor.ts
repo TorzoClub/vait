@@ -223,31 +223,19 @@ export function Conveyor<Payload, ProcessorReturn>(
   }
 
   function startProcessing() {
-    if (isDestroy()) { return }
+    while (!isDestroy()) {
+      const concurrency = getValve()
 
-    const concurrency = getValve()
-    const tasks = getBacklogs()
+      if (!(processing_slots.size < concurrency)) { return }
 
-    if (tasks.length === 0) { return }
+      const tasks = getBacklogs()
+      if (tasks.length === 0) { return }
 
-    if (!(processing_slots.size < concurrency)) { return }
-
-    const can_start_count = Math.min(
-      concurrency - processing_slots.size,
-      tasks.length
-    )
-
-    if (!(can_start_count > 0)) { return }
-
-    const will_process_tasks = tasks.slice(0, can_start_count)
-    setBacklogs(tasks.slice(can_start_count))
-
-    // 先占槽位，避免 processor 同步触发 startProcessing 时超发
-    for (const task of will_process_tasks) {
+      // 一次只取一个任务；启动后继续循环补位，每轮重新检查 destroy。
+      const task = tasks[0]
+      setBacklogs(tasks.slice(1))
       processing_slots.add(task)
-    }
 
-    for (const task of will_process_tasks) {
       const abort_signal = getAbortSignal(task.id)
 
       waitingTimer.stop(task.id)

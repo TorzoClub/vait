@@ -510,12 +510,13 @@ test('retireOne 立即释放工位并调度下一个任务', async () => {
   expect(started).toEqual([1])
 
   expect(con.retireOne(taskId1)).toEqual({ scene: 'in_processing' })
-  expect(await p1).toEqual({ scene: 'retired/in_processing' })
 
-  // 工位已经立即空出，p2 应该已经进入 processing
+  // retireOne 同步补位，调用方下一行就能看到新的 processing 任务
   expect(started).toEqual([1, 2])
   expect(con.getProcessing().map(task => task.payload)).toEqual([2])
   expect(con.getState()).toBe('working/controlled')
+
+  expect(await p1).toEqual({ scene: 'retired/in_processing' })
 
   await vi.advanceTimersByTimeAsync(100)
   await p2
@@ -678,6 +679,62 @@ test('will_process 中 retire 偶数 payload，processor 只收到奇数', async
     'retired/in_processing', 'done',
     'retired/in_processing', 'done',
   ])
+})
+
+test('will_process 中 destroy，同批后续任务不再触发 will_process', async () => {
+  const will_payloads: number[] = []
+
+  const con = Conveyor<number, void>(async () => {})
+
+  con.setValve(2)
+  con.setValve(0)
+
+  const p1 = con.send(1)
+  const p2 = con.send(2)
+
+  con.signals.sig_processor_will_process.receive(task => {
+    will_payloads.push(task.payload)
+    if (task.payload === 1) {
+      con.destroy()
+    }
+  })
+
+  con.setValve(2)
+
+  expect(await p1).toEqual({ scene: 'destroyed/in_processing' })
+  expect(await p2).toEqual({ scene: 'destroyed/in_waiting' })
+  expect(will_payloads).toEqual([1])
+})
+
+test('will_process 中 retire 后续任务，后续任务不再启动', async () => {
+  const calls: number[] = []
+  const will_payloads: number[] = []
+
+  const con = Conveyor<number, void>(async (payload) => {
+    calls.push(payload)
+  })
+
+  con.setValve(2)
+  con.setValve(0)
+
+  const p1 = con.send(1)
+  const p2 = con.send(2)
+  const taskId2 = Conveyor.getTaskIDByPromise(p2)!
+
+  con.signals.sig_processor_will_process.receive(task => {
+    will_payloads.push(task.payload)
+    if (task.payload === 1) {
+      con.retireOne(taskId2)
+    }
+  })
+
+  con.setValve(2)
+
+  expect(await p1).toEqual({ scene: 'done', return_value: undefined })
+  expect(await p2).toEqual({ scene: 'retired/in_waiting' })
+  expect(calls).toEqual([1])
+  expect(will_payloads).toEqual([1])
+  expect(con.getTaskStatus(taskId2)).toBe('retired/in_waiting')
 })
 
 test('processor 同步 destroy 时，同批后续任务不再启动', async () => {

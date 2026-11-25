@@ -66,13 +66,17 @@ for (const result of results) {
 2. **背压检查**：当前积压数 `>=` 积压上限时，立即返回 `{ scene: 'overflow' }`，不创建任务。
 3. **创建任务**：分配 Symbol 作为 TaskID，记录 payload，创建结果通道（done signal），把任务放入积压，状态置为 `waiting`。
 4. **挂等待超时**：如果启用了等待超时，为这个任务挂一个定时器；超时后把它从积压移除并以 `timeout/in_waiting` 结算。
-5. **调度**：调用内部 `startProcessing`。只要正在处理的任务数小于并发上限且有积压，就按并发上限取出任务：
+5. **调度**：调用内部 `startProcessing`。它是「取一个、启动一个」的循环：只要正在处理的任务数小于并发上限且有积压，就从队头取出一个任务：
+   - 从 backlog 移除该任务，加入 processing 集合；
    - 状态置为 `processing`；
    - 触发 `sig_processor_will_process`；
    - 调用 processor 前再次检查 Conveyor 是否已销毁、任务是否仍处于 `processing`；已销毁或已退役的任务不会启动 processor；
    - 调用 `processor(payload, { id, abort_signal })`；
-   - 挂处理超时。
+   - 挂处理超时；
+   - 继续下一轮，重新检查并发上限和 destroy，再取下一个任务。
 6. **结算**：processor 成功、失败、处理超时、被退役或被销毁时，按对应路径结算结果，并在需要时继续调度后面的任务。
+
+> 由于调度是逐个取任务，而不是一次性从 backlog 切走一批，`sig_processor_will_process` 的 handler 能看到剩余 backlog，也可以 retire 尚未启动的后续任务；在 handler 中 destroy 后，循环不会继续启动后续任务。
 
 > 调度会在任务结束、`retire`、超时或并发上限提高时重新从积压中取任务，使正在处理的任务数不超过并发上限。
 
@@ -221,7 +225,7 @@ const con = Conveyor(async (url: string, { id, abort_signal }) => {
 
 - `retireOne` 会取消该任务的 waiting 与 processing Timer，立即把 `send()` 结算成 `retired/in_processing`，状态写为 `retired/in_processing`（终态）。
 - 执行中任务被退役后，状态已进入 `retired/in_processing`；之后再调用 `destroy()` 不会再向该 processor 的 `abort_signal` 触发 `'destroy'`，它只会收到本次 `'outside'`。
-- 该任务会立即从正在处理集合中移除；processor 仍可在后台继续运行，但不再计入并发上限，调度器会继续派发下一个任务。
+- 该任务会立即从正在处理集合中移除；processor 仍可在后台继续运行，但不再计入并发上限，调度器会立即补位并派发后面的任务。
 - 被退役但尚未结束的 processor 不再计入并发上限，因此实际同时运行的 processor 数量可能短暂超过 `valve`。
 - processor 之后的返回或异常会被忽略，不会触发 `sig_processor_done` / `sig_processor_failure`，只在 processor 真正结束时触发 `sig_processor_processed`。
 - Timer 已取消，处理超时不会再触发或覆盖状态；即使 processor 永不结束，也不会阻止后续任务派发。
