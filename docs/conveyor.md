@@ -203,9 +203,10 @@ const con = Conveyor(async (url: string, { id, abort_signal }) => {
 
 - `abort_signal` 是**通知**，不是强制取消。Conveyor 不会代替 processor 终止任务，也不会等待 processor 响应；processor 需要自行监听并尽快结束。
 - 只对执行中的任务触发；排队阶段的任务被退役 / 超时时不会调用 processor，因此也没有中断信号。
-- 处理超时后，processor 的最终结果会被忽略。销毁后，processor 仍会继续运行，但它的最终结果不再用于结算 `send()`（此时 `send()` 已经返回 `destroyed/in_processing`）。
+- 处理超时后，processor 的最终结果会被忽略。销毁时，已经启动的 processor 仍会继续运行，但它的最终结果不再用于结算 `send()`（此时 `send()` 已经返回 `destroyed/in_processing`）。
 - processor 是同步调用的：如果它在调用过程中同步订阅了 `abort_signal`，`send()` 返回后再调用 `destroy` / `retireOne` 能正常收到中断。
-- `abort_signal` **不会重放**。如果 processor 在 `await` 之后才订阅，或在 `sig_processor_will_process` 监听器里提前销毁/退役，processor 仍可能错过中断；此时它仍会启动并运行。
+- `abort_signal` **不会重放**。如果 processor 已经启动，但在 `await` 之后才订阅，它可能错过已经发生的 timeout / outside / destroy 中断。
+- 如果任务在 `sig_processor_will_process` 监听器里被 destroy 或 retire，processor 根本不会启动，因此不存在“错过中断”的问题；`send()` 已经按对应场景结算。
 
 ---
 
