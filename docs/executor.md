@@ -1,7 +1,7 @@
 # 批量执行：Executor（Stable）
 
 ```ts
-import { Executor, timeout } from 'vait'
+import { Executor, ConveyorError, timeout } from 'vait'
 ```
 
 `Executor(options?)` 创建一个内部持有 `Conveyor` 的执行器。每次调用 `executor(taskFunc)` 都会把 async 函数作为任务提交给这个 Conveyor，并返回一个携带该函数返回值的 Promise。
@@ -52,7 +52,7 @@ Executor({
 | `executor(taskFunc)` | 提交 `() => Promise<R>`，成功时 resolve `R`，失败时 reject |
 | `executor.setConcurrency(n)` | 调整并发上限，等价于 `conveyor.setValve(n)` |
 | `executor.destroy()` | 销毁内部 Conveyor；幂等 |
-| `executor.conveyor` | 只读、已冻结的内部 `ConveyorInstance` |
+| `executor.conveyor` | 类型只读；内部 `ConveyorInstance` 已冻结；运行时属性本身未冻结 |
 
 `executor.conveyor` 可以直接使用 Conveyor 的全部能力，例如：
 
@@ -64,7 +64,7 @@ executor.conveyor.setProcessingTimeout(5_000)
 console.log(executor.conveyor.getState()) // idle
 ```
 
-Conveyor 实例与 `signals` 都经过 `Object.freeze`，类型为 `Readonly`；不要尝试替换实例方法或属性。内部状态仍通过方法调用变化。
+`Conveyor` 实例与 `signals` 容器经过 `Object.freeze`，类型为 `Readonly`；不要尝试替换实例方法或属性。内部状态仍通过方法调用变化。
 
 ---
 
@@ -86,7 +86,7 @@ try {
 }
 ```
 
-- **destroy 后**：新的 `executor(taskFunc)` 调用会 reject `ConveyorError`，`setConcurrency()` 会同步抛 `ConveyorError`；`getState()` 仍可查询并返回 `destroyed`。
+- **destroy 后**：新的 `executor(taskFunc)` 调用会 reject `ConveyorError`，`setConcurrency()` 会同步抛 `ConveyorError`；`executor.conveyor.getState()` 仍可查询并返回 `destroyed`。
 
 ---
 
@@ -101,5 +101,5 @@ try {
 ## 已知边界
 
 - `Executor` 实例本身不冻结；只有内部 Conveyor 冻结。
-- 非成功 scene 统一转成 `ConveyorError`，不单独区分 overflow / timeout 错误类型；需要区分时读取 `cause.scene`。
+- 除 `processor_failure` 外，非成功 scene 统一转成 `ConveyorError`，不单独区分 overflow / timeout 错误类型；`processor_failure` 直接抛出原始错误。需要区分 ConveyorError 的 scene 时读取 `cause.scene`。
 - `destroy()` 不会强制终止已经开始的 processor；它会按 Conveyor 的 destroy 语义结算排队与执行中任务，processor 仍可能在后台跑完。

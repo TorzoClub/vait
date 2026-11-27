@@ -26,7 +26,7 @@ const data = results.flatMap(result => (
 ))
 ```
 
-`send` 返回结构化结果；`overflow`、`timeout/*`、`processor_failure` 等场景可以在同一个 `switch` 中处理。
+`send` 返回结构化结果；`overflow`、`timeout/*`、`retired/*`、`destroyed/*`、`processor_failure` 等场景可以在同一个 `switch` 中处理。
 
 ### 批量执行 async 函数（Executor）
 

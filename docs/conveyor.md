@@ -1,14 +1,14 @@
 # 任务编排：Conveyor（Stable）
 
 ```ts
-import { Conveyor } from 'vait'
+import { Conveyor, ConveyorError } from 'vait'
 ```
 
 `Conveyor` 是任务编排器：`send(payload)` 提交任务，由构造时传入的 `processor` 在并发上限内处理，并把该任务的结算结果返回给调用方。
 
 `Conveyor` 与 `Queue` 是独立实现。`Queue` 提供长期队列、payload 映射和队列信号，但已归入 Legacy；`Conveyor` 面向带背压、超时、中断与结构化结果的任务编排：
 
-- `send(payload)` 返回该任务的结算 Promise（`done` / `overflow` / `processor_failure` / `retired/in_waiting` / `retired/in_processing` / 两种 timeout）；
+- `send(payload)` 返回该任务的结算 Promise（`done` / `overflow` / `processor_failure` / `retired/in_waiting` / `retired/in_processing` / `timeout/in_waiting` / `timeout/in_processing` / `destroyed/in_waiting` / `destroyed/in_processing`）；
 - 每个任务都有独立状态和独立中断信号，可按 ID 查询或退役；
 - 支持积压上限（背压）、等待超时与处理超时；
 - 默认并发上限为 `1`（串行），通过 `setValve` 提高并发上限。
@@ -375,7 +375,7 @@ const result = await promise
 
 `Queue` / `QueuePool` / `Sequence` / `Concurrent` / `concurrency` / `concurrentMap` 已归入 Legacy；完整选择见 [文档索引](./README.md) 的 API 选择表。
 
-- `Executor` 是 Conveyor 的批处理封装：`Executor()` 内部就是一个并发上限为 1 的 Conveyor，可通过 `setConcurrency`、`destroy` 和只读 `conveyor` 操作；详见 [`Executor`](./executor.md)。
+- `Executor` 是 Conveyor 的批处理封装：`Executor()` 内部就是一个并发上限为 1 的 Conveyor，可通过 `setConcurrency`、`destroy` 和类型只读的 `conveyor` 操作；详见 [`Executor`](./executor.md)。
 - `Queue` 提供长期队列、payload 映射和队列信号；没有 `pause()` / `resume()` 方法，暂停派发通过 `setMaxConcurrent(0)`。
 - `QueuePool` 提供按 ID 分组、组内串行和 `pause()` / `resume()`。
 - `Sequence` / `Concurrent` / `concurrency` / `concurrentMap` 的文档位于 `docs/legacy/`。

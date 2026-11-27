@@ -13,21 +13,21 @@
 
 | 场景 | 推荐 | 稳定性 |
 | --- | --- | --- |
-| 批量执行 async 函数（并发 / 背压 / 超时 / 销毁） | `Executor` | Stable |
+| 严格串行或固定并发的 async 批量执行（背压 / 超时 / 销毁） | `Executor` | Stable |
 | 长期提交任务、背压、等待 / 处理超时、中断、结构化结果 | `Conveyor` | Stable |
 | 手动完成或取消 Promise | `Wait` / `OuterPromise` | Stable |
 | 延时、取消延时、可查询进度的定时器 | `timeout` / `rejectTimeout` / `Timer` | Stable |
 | 发布订阅、可观察状态 | `Signal` / `Memo` / `WithValidating` / `ChangedSignal` | Stable |
 | 按 key 分组串行 | 每个 key 建一个 `Conveyor` | Stable |
-| 严格串行执行 | `Sequence`（或 `Concurrent(1)`） | Legacy |
-| 固定并发上限的批量映射 | `concurrentMap` | Legacy |
-| 消费任意迭代器或数组 | `concurrency` / `concurrency.each` | Legacy |
+| 已有 `Sequence` / `Concurrent` 代码 | `Sequence` / `Concurrent` | Legacy |
+| 已有 `concurrentMap` 代码 | `concurrentMap` | Legacy |
+| 消费任意迭代器（Legacy；数组可用 `Executor` + `Promise.all`） | `concurrency` / `concurrency.each` | Legacy |
 | 已有 Queue 代码、队列信号、payload 映射 | `Queue` | Legacy |
 | 需要 QueuePool 的 `pause` / `resume`，或已有 QueuePool 代码 | `QueuePool` | Legacy |
 | 上下文、多命名事件 | `CreateContext` / `Event` | Deprecated |
 | 实验性原型 | `src/experimental/` | Experimental |
 
-`Executor` 基于 `Conveyor`。`Sequence` / `Concurrent` / `concurrency` / `concurrentMap` 已归入 Legacy，源码与文档分别位于 `src/legacy/` 与 `docs/legacy/`。
+`Executor()` 默认串行；`Executor({ concurrency: n })` 用于固定并发；`setConcurrency(n)` 用于动态调整。`Executor` 基于 `Conveyor`。`Sequence` / `Concurrent` / `concurrency` / `concurrentMap` 已归入 Legacy，源码与文档分别位于 `src/legacy/` 与 `docs/legacy/`。
 
 ## 文档目录
 

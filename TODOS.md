@@ -10,7 +10,7 @@
 - [ ] 增加 `"sideEffects": false`：库本身是纯函数 / 工厂，没有导入副作用。
 - [ ] 处理 git tag 与版本号不一致：最新 tag 仍为 `v2.4.0`，而 `package.json` 已是 `5.0.0`；至少补 `v5.0.0`，或补齐历史版本 tag。
 - [ ] 增加 release workflow：tag 触发 build + test + npm publish，并在发布前校验 `dist` / `types` 与 `src` 一致。
-- 备注：当前 `dist/`、`types/` 是旧构建（不含 `Conveyor`，仍引用已重命名的 `outter-promise`）；任何发布前都必须先执行 `npm run build`。
+- 备注：`dist/`、`types/` 是本地构建产物（已被 `.gitignore` 忽略），可能落后于 `src/`；发布前必须执行 `npm run build`。
 
 ## API 命名与类型导出（P3）
 
