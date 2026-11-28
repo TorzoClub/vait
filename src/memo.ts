@@ -1,5 +1,5 @@
 import { Signal } from './signal'
-import { ID, removeByItem } from './internal/utils'
+import { type Brand, removeByItem } from './internal/utils'
 
 type FuncType = 'getter' | 'setter' | 'before' | 'after'
 
@@ -28,7 +28,7 @@ type MemoBefore<D> = TypedFunc<'before', D, void>
 type MemoAfter<D> = TypedFunc<'after', D, void>
 
 export type MemoLike<D> = [ MemoGetter<D>, MemoSetter<D>, ...Array<MemoBefore<D> | MemoAfter<D>> ]
-export type Memo<D> = ID<MemoLike<D>, 'memo'>
+export type Memo<D> = Brand<MemoLike<D>, 'memo'>
 
 export class MemoError extends Error { }
 

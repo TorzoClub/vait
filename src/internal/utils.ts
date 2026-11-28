@@ -1,7 +1,12 @@
+// __brand 未导出，外部无法构造同名 key，避免结构类型冒充品牌类型。
+declare const __brand: unique symbol
+
+export type Brand<T, Name extends string> = T & {
+  readonly [__brand]: Name
+}
+
 export const removeByItem = <T>(list: T[], remove_item: T) =>
   list.filter((item) => item !== remove_item)
-
-export type ID<T, DistinctName> = T & { __TYPE__: DistinctName }
 
 function removeByIndex<T>(list: T[], index: number) {
   return list.filter((_, idx) => {

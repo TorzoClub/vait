@@ -2,9 +2,9 @@ import { Memo } from "./memo"
 import { OuterPromise } from "./outer-promise"
 import { Signal } from "./signal"
 import { ConveyorTimer } from "./internal/conveyor-timer"
-import { getWeakMapItem, ID, removeItem, weakMapItemIfExist } from "./internal/utils"
+import { getWeakMapItem, type Brand, removeItem, weakMapItemIfExist } from "./internal/utils"
 
-type TaskID = ID<Symbol, 'TaskID'>
+type TaskID = Brand<Symbol, 'TaskID'>
 
 export type AbortCause = 'destroy' | 'outside' | 'timeout'
 

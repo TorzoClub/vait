@@ -1,9 +1,22 @@
 import {
+  type Brand,
   getWeakMapItem,
   removeByItem,
   removeItem,
   weakMapItemIfExist,
 } from './utils'
+
+type IsAssignable<From, To> = [From] extends [To] ? true : false
+type AssertTrue<T extends true> = T
+type AssertFalse<T extends false> = T
+
+type _BrandToString = AssertTrue<IsAssignable<Brand<string, 'A'>, string>>
+type _StringToBrand = AssertFalse<IsAssignable<string, Brand<string, 'A'>>>
+type _BrandAToB = AssertFalse<IsAssignable<Brand<string, 'A'>, Brand<string, 'B'>>>
+
+// 旧的 __TYPE__ 伪品牌结构不能直接冒充新品牌
+type FakeBrandA = string & { __TYPE__: 'A' }
+type _FakeToBrand = AssertFalse<IsAssignable<FakeBrandA, Brand<string, 'A'>>>
 
 describe('removeByItem', () => {
   test('移除所有匹配项并保持其余顺序', () => {
