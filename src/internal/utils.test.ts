@@ -1,6 +1,7 @@
 import {
   type Brand,
   getWeakMapItem,
+  ReentrancyGuard,
   removeByItem,
   removeItem,
   weakMapItemIfExist,
@@ -159,5 +160,52 @@ describe('weakMapItemIfExist', () => {
     weakMapItemIfExist(map, {}, ifExist)
 
     expect(ifExist).not.toHaveBeenCalled()
+  })
+})
+
+describe('ReentrancyGuard', () => {
+  test('非重入调用透传参数与返回值', () => {
+    const guard = ReentrancyGuard<[string, number], string>(
+      () => new Error('reentry'),
+      (name, count) => `${name}:${count}`,
+    )
+
+    expect(guard('a', 1)).toBe('a:1')
+  })
+
+  test('重入时抛 create_error 且不执行回调', () => {
+    const error = new Error('reentry')
+    let calls = 0
+    let caught: unknown = undefined
+
+    const guard = ReentrancyGuard<[], void>(() => error, () => {
+      calls += 1
+      try {
+        guard()
+      } catch (err) {
+        caught = err
+      }
+    })
+
+    guard()
+
+    expect(calls).toBe(1)
+    expect(caught).toBe(error)
+  })
+
+  test('回调抛错后重置进入状态', () => {
+    const error = new Error('reentry')
+    let calls = 0
+    const guard = ReentrancyGuard<[boolean], string>(() => error, (should_fail) => {
+      calls += 1
+      if (should_fail) {
+        throw new Error('boom')
+      }
+      return 'ok'
+    })
+
+    expect(() => guard(true)).toThrow('boom')
+    expect(guard(false)).toBe('ok')
+    expect(calls).toBe(2)
   })
 })

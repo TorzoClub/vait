@@ -17,7 +17,8 @@
 | 长期提交任务、背压、等待 / 处理超时、中断、结构化结果 | `Conveyor` | Stable |
 | 手动完成或取消 Promise | `Wait` / `OuterPromise` | Stable |
 | 延时、取消延时、可查询进度的定时器 | `timeout` / `rejectTimeout` / `Timer` | Stable |
-| 发布订阅、可观察状态 | `Signal` / `Memo` / `WithValidating` / `ChangedSignal` | Stable |
+| 可变引用、发布订阅、可观察状态 | `Signal` / `Reference` / `Memory` | Stable |
+| 已有 `Memo` / `WithValidating` / `ChangedSignal` 代码 | `Memo` / `WithValidating` / `ChangedSignal` | Legacy |
 | 按 key 分组串行 | 每个 key 建一个 `Conveyor` | Stable |
 | 已有 `Sequence` / `Concurrent` 代码 | `Sequence` / `Concurrent` | Legacy |
 | 已有 `concurrentMap` 代码 | `concurrentMap` | Legacy |
@@ -27,7 +28,7 @@
 | 上下文、多命名事件 | `CreateContext` / `Event` | Deprecated |
 | 实验性原型 | `src/experimental/` | Experimental |
 
-`Executor()` 默认串行；`Executor({ concurrency: n })` 用于固定并发；`setConcurrency(n)` 用于动态调整。`Executor` 基于 `Conveyor`。`Sequence` / `Concurrent` / `concurrency` / `concurrentMap` 已归入 Legacy，源码与文档分别位于 `src/legacy/` 与 `docs/legacy/`。
+`Executor()` 默认串行；`Executor({ concurrency: n })` 用于固定并发；`setConcurrency(n)` 用于动态调整。`Executor` 基于 `Conveyor`。`Sequence` / `Concurrent` / `concurrency` / `concurrentMap` 已归入 Legacy，源码与文档分别位于 `src/legacy/` 与 `docs/legacy/`；`Memo` / `WithValidating` / `ChangedSignal` 同样归入 Legacy，新代码使用 `Reference` / `Memory` / `Signal`。
 
 ## 文档目录
 
@@ -38,7 +39,9 @@
 | 调度与并发 | [批量执行：Executor](./executor.md) | Stable | 内部 Conveyor、并发 / 背压 / 超时、销毁 |
 | API Reference | [定时器：Timer](./timer.md) | Stable | `set` / `cancel` / `countdown` / `elapsedTime` 与状态语义 |
 | API Reference | [信号：Signal](./signal.md) | Stable | `Signal`、`Signal.once`、`Signal.wait` |
-| API Reference | [可观察状态：Memo](./memo.md) | Stable | `Memo`、`WithValidating`、`ChangedSignal` |
+| API Reference | [可变引用：Reference](./reference.md) | Stable | `Reference`、`Reference.tuple`、raw 写入语义 |
+| API Reference | [可观察状态：Memory](./memory.md) | Stable | `Memory`、初始校验、变更通知、错误与重入语义 |
+| Legacy | [可观察状态：Memo](./legacy/memo.md) | Legacy | `Memo`、`WithValidating`、`ChangedSignal` |
 | Guides | [任务编排：Conveyor](./conveyor.md) | Stable | 并发上限、积压上限、等待 / 处理超时、中断、退役、状态查询 |
 | Legacy | [串行执行：Sequence 与 Concurrent](./legacy/sequence.md) | Legacy | 串行执行与固定并发上限 |
 | Legacy | [并发控制：concurrency / Valve / each / concurrentMap](./legacy/concurrency.md) | Legacy | 通用并发控制、动态并发上限、并发映射 |

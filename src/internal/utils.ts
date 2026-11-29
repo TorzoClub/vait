@@ -47,3 +47,23 @@ export function weakMapItemIfExist<K extends WeakKey, T>(
     ifExistFn(weakmap_item)
   }
 }
+
+export function ReentrancyGuard<Args extends unknown[], R>(
+  constructError: () => Error,
+  callback: (...args: Args) => R,
+): (...args: Args) => R {
+  let entered = false
+
+  return (...args) => {
+    if (entered) {
+      throw constructError()
+    }
+
+    entered = true
+    try {
+      return callback(...args)
+    } finally {
+      entered = false
+    }
+  }
+}

@@ -1,5 +1,16 @@
-import { ExecuteHandlers, Handler, Handlers } from '../signal'
+import { Handler, Handlers } from '../signal'
 import { removeByItem } from '../internal/utils'
+
+function executeHandlers<P>(getHandlers: () => Handler<P>[], payload: P): void {
+  for (const handler of getHandlers()) {
+    try {
+      handler(payload)
+    } catch (error) {
+      // Deprecated Event 保持旧行为：单个监听器错误不影响其他监听器
+      console.warn('Deprecated Event handler failed:', error)
+    }
+  }
+}
 
 interface Event<EventSetting> {
   isEmpty(evname: keyof EventSetting): boolean
@@ -55,7 +66,7 @@ export function Event<EventSetting>(): Event<EventSetting> {
   return {
     isEmpty: (evname: EventNames) => (getHandlers(evname).length === 0),
     emit<E extends EventNames, P extends EventSetting[E]>(evname: E, payload: P) {
-      ExecuteHandlers(true, () => getHandlers(evname))(payload)
+      executeHandlers(() => getHandlers(evname), payload)
     },
     cancelReceive,
     on<E extends EventNames, P extends EventSetting[E]>(evname: E, fn: Handler<P>) {

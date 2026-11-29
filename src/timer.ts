@@ -1,4 +1,4 @@
-import { Memo } from './memo'
+import { Reference } from './ref'
 
 export type TimerState = 'idle' | 'running' | 'canceled' | 'fired'
 
@@ -21,12 +21,12 @@ export function Timer(
   clock: () => number,
   onTimeout: () => void,
 ): Timer {
-  const [getState, setState] = Memo<TimerState>('idle')
-  const [getStartTime, setStartTime] = Memo<number>(0)
-  const [getTotalTime, setTotalTime] = Memo<number>(0)
-  const [getTimerHandle, setTimerHandle] = Memo<ReturnType<typeof setTimeout> | undefined>(undefined)
-  const [getFrozenElapsedTime, setFrozenElapsedTime] = Memo<number>(0)
-  const [getFrozenCountdown, setFrozenCountdown] = Memo<number>(0)
+  const [getState, setState] = Reference.tuple<TimerState>('idle')
+  const [getStartTime, setStartTime] = Reference.tuple<number>(0)
+  const [getTotalTime, setTotalTime] = Reference.tuple<number>(0)
+  const [getTimerHandle, setTimerHandle] = Reference.tuple<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const [getFrozenElapsedTime, setFrozenElapsedTime] = Reference.tuple<number>(0)
+  const [getFrozenCountdown, setFrozenCountdown] = Reference.tuple<number>(0)
 
   const calcElapsedTime = () => clock() - getStartTime()
 

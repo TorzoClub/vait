@@ -6,6 +6,10 @@
 
 ## v5
 
+- **新增 `Reference`**：最小可变引用，只有 `get` / `mutate` 与 `Reference.tuple`，不做校验、不发出通知。详见 [`Reference`](./reference.md)。
+- **新增 `Memory`**：在 `Reference` 之上的安全状态容器，构造时可声明 validator 与 `sig_updated` 信号，支持初始值校验、变更通知与重入保护。详见 [`Memory`](./memory.md)。
+- **Signal 触发 API 调整**：`trigger` 现在执行全部监听器并返回 `TriggerResult`（错误在 `errors` 中），新增 `triggerWithFailfast`；移除 `triggerCareError` 与 `SignalError`。同时，在监听器内重入触发同一个 Signal 会抛 `SignalReentrancyError`，该错误会被外层触发收集。详见 [`Signal`](./signal.md)。
+- **`Memo` / `WithValidating` / `ChangedSignal` 归为 Legacy**：源码移动到 `src/legacy/memo.ts`，文档移动到 [`docs/legacy/memo.md`](./legacy/memo.md)，仍从包入口导出，行为保持，但不再主动增加能力。新代码使用 `Reference` / `Memory` / `Signal`。
 - **新增 `Conveyor`**：用于长期任务提交、背压、等待 / 处理超时、中断和结构化结果。新代码的任务编排优先使用 [`Conveyor`](./conveyor.md)。
 - **新增 `Executor`**：基于 `Conveyor` 的 async 函数批处理执行器。默认并发为 1，支持 `concurrency` / `backlogs_limit` / `waiting_timeout` / `processing_timeout` options，以及 `setConcurrency`、`destroy` 和类型只读的 `conveyor`。详见 [`Executor`](./executor.md)。
 - **`Queue` / `QueuePool` 归为 Legacy**：源码位于 `src/legacy/`，仍从包入口导出，行为保持，但不再主动增加能力。新代码优先使用 `Conveyor` 或 `Executor`；现有代码见 [`Queue`](./legacy/queue.md) 与 [`QueuePool`](./legacy/queue-pool.md)。
@@ -19,6 +23,35 @@
 - **包目标调整**：`package.json` 声明 Node.js ≥ 20；Vite 构建目标为 ECMAScript 2023。
 
 > `scene` 字段和路径式状态字符串只影响使用过 v5 预发布版本的代码；从更早版本直接升级时，应以当前文档中的 API 为准。
+
+## Memo → Reference / Memory 迁移
+
+`Memo` 的 API 依赖数组中的带 `type` 函数对象、可变函数身份、`splice` 与 brand 等 JS 魔法，并把 watch / validator / forward / WithValidating 等生命周期与隐式代理耦合在同一个容器里。新设计将它们拆成：
+
+- `Reference`：只负责原始可变引用，更新只有静态类型检查、不可订阅；
+- `Memory`：负责安全、可校验、可订阅的状态更新；
+- `Signal`：负责显式订阅。
+
+| 旧 Memo 用法 | 新写法 |
+| --- | --- |
+| `Memo(v)` + `[get, set]`，只需要可变值 | `Reference(v)` + `get` / `mutate`，或 `Reference.tuple(v)` |
+| `Memo(v)`，需要安全更新 | `Memory(v)` + `memory.get()` / `memory.update()` |
+| `Memo.watch(m, fn)` | 创建 `Signal`，作为 `Memory` 的 `sig_updated`；用 `sig.receive(fn)` 订阅 |
+| `Memo.addValidator(m, v => v < 0 ? '错误' : undefined)` | `Memory(v, { validator: v => { if (v < 0) throw new Error('错误') } })` |
+| `WithValidating(base, validator)` | 直接构造带 validator 的 `Memory`；需要同步时用 Signal 显式转发 |
+| `Memo.forward(from, to)` | 订阅 `from` 的变更 Signal，在回调中 `to.update(v)` |
+| `ChangedSignal(m)` | `Memory` 的 `sig_updated` 就是变更信号，直接订阅 |
+| `MemoError` | validator/信号监听器重入为 `MemoryError`；观察者错误由 `console.warn` 输出，validator 错误保持原样 |
+
+迁移时需要留意的语义差异：
+
+- `Memory` 在**构造时**校验初始值；`Memo` 是在 `addValidator` / `WithValidating` 时校验当前值。
+- `Memory` 的 validator 以抛错拒绝，不使用返回值；`Memo` 的“返回字符串表示失败”需要改写。
+- `Memory` 先提交值再通知；`Signal.trigger` 会执行完全部监听器并返回 `TriggerResult`，观察者错误会由 `Memory` 逐个 `console.warn`，**不抛错、不回滚**。`Memo` 曾在钩子抛错时回滚。
+- `Memory` 在 validator 内重入 `update` 会抛 `MemoryError`；在信号监听器内重入会由 `Signal` 捕获，`Memory` 打印重入警告，外层 `update` 不抛错。
+- `Signal.trigger` 不再 `console.warn` 或抛出监听器错误，而是返回 `{ scene: 'has_error', errors }`；需要 fail-fast 时使用 `triggerWithFailfast`。
+- `Memory` 只有一个构造时 validator，不支持动态增删或多个 validator；需要多个规则时在构造时组合。
+- `Memory` 不提供 `WithValidating` 代理或 `forward` 静态方法；需要时用 Signal 显式组合。
 
 ## 版本说明
 

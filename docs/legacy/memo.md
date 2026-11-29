@@ -1,6 +1,15 @@
-# 可观察状态：Memo（Stable）
+# 可观察状态：Memo（Legacy）
 
-`Memo` 是一个「取值 / 设值 + 校验器 + 监听器」的最小状态容器。
+`Memo` 是一个「取值 / 设值 + 校验器 + 监听器」的最小状态容器。它仍从包入口导出，保留给已有代码使用，但不再主动增加能力。
+
+新代码应优先使用 [`Reference`](../reference.md)（只需要可变引用时）或 [`Memory`](../memory.md)（需要安全更新与变更通知时）。`Memo` 归入 Legacy 的原因：
+
+- API 依赖较多 JS 魔法：数组内混放带 `type` 标记的函数、`splice` 重写数组、`Brand`，以及可被原地修改的函数对象身份；
+- 生命周期较重：watch / validator 动态增删、`forward`、`WithValidating` 的代理层、`ChangedSignal` 的隐式转发，都会把多个行为耦合在一个容器里；
+- 新设计把职责拆开：`Reference` 只负责原始可变引用，`Memory` 负责有校验、可订阅的安全更新，`Signal` 负责显式订阅。相比 `Memo` 的隐式钩子与代理，组合方式更直接。
+
+`Memo` 的行为和 API 未改动；迁移映射见 [迁移与变更记录](../migration.md)。
+
 
 ```ts
 import { Memo, MemoError, WithValidating, ChangedSignal } from 'vait'
@@ -151,7 +160,7 @@ Memo.change(source, 7) // source 变为 7，但 watching 仍是 5，信号不触
 - 返回 `[watchingMemo, receive]`。
 - 通过 `watchingMemo` 写入：既更新 `source`，也触发信号。
 - 直接改 `source`：不会反映到 `watchingMemo`，也不触发信号（单向转发 `watching → source`）。
-- 在信号回调里再次写 `watchingMemo` 会因递归设值抛 `SignalError`，其 `cause` 是 `MemoError("can't setData in hooks")`。
+- 在信号回调里再次写 `watchingMemo` 会因递归设值抛 `MemoError("can't setData in hooks")`；`ChangedSignal` 通过 `triggerWithFailfast` 把首个监听器错误抛回 Memo 的 after 钩子，因此 Memo 会按既有规则回滚。
 
 > `ChangedSignal` 更适合作为可观察的写入入口，而不是监听外部对 Memo 的改动。需要监听任意改动时，应直接使用 `Memo.watch`。
 

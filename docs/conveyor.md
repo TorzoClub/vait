@@ -272,7 +272,7 @@ await con.send(1).catch(err => {
 - 处理超时：不会触发 `sig_processor_processed`，也不会触发 `sig_processor_failure`（即使 processor 之后抛错）。
 - 执行中退役 / 销毁：`send()` 已在退役/销毁时结算；processor 后续的 resolve / reject 会被忽略，不会触发 `sig_processor_done` / `sig_processor_failure`。如果 processor 已经启动，它真正结束时仍会触发 `sig_processor_processed`；在 `sig_processor_will_process` 中被 retire / destroy 的任务不会启动 processor，也不会触发 `sig_processor_processed`。
 
-> `Signal` 的通用语义：同步触发、按注册顺序执行；`trigger` 会忽略监听器异常并 `console.warn`，需要抛出时使用 `triggerCareError`。详见 [信号](./signal.md)。
+> `Signal` 的通用语义：同步触发、按注册顺序执行；`trigger` 执行全部监听器并返回 `TriggerResult`，监听器错误在 `errors` 中，不会中断其他监听器；监听器内重入触发同一个 Signal 会抛 `SignalReentrancyError`。详见 [信号](./signal.md)。
 
 ---
 

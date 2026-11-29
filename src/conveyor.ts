@@ -1,4 +1,4 @@
-import { Memo } from "./memo"
+import { Reference } from "./ref"
 import { OuterPromise } from "./outer-promise"
 import { Signal } from "./signal"
 import { ConveyorTimer } from "./internal/conveyor-timer"
@@ -161,7 +161,7 @@ export function Conveyor<Payload, ProcessorReturn>(
   processor: Processor<Payload, ProcessorReturn>
 ): ConveyorInstance<Payload, ProcessorReturn> {
   const sig_destroyed = Signal()
-  const [isDestroy, setDestroy] = Memo(false) as unknown as [ () => boolean, (b: true) => void ]
+  const [isDestroy, setDestroy] = Reference.tuple(false) as unknown as [ () => boolean, (b: true) => void ]
   const WithDestroy = Guard(isDestroy)(() => {
     throw new ConveyorError('Internal', 'This Conveyor is destroyed', {})
   })
@@ -176,10 +176,9 @@ export function Conveyor<Payload, ProcessorReturn>(
   const waitingTimer = ConveyorTimer<TaskID>()
   const processingTimer = ConveyorTimer<TaskID>()
 
-  const [getValve, __setValve] = Memo<number>(conveyor_defaults.valve)
-  const [getBacklogsLimit, setBacklogsLimitMemo] = Memo(conveyor_defaults.backlogs_limit)
-  const backlogsMemo = Memo<Task<Payload>[]>([])
-  const [getBacklogs, setBacklogs] = backlogsMemo
+  const [getValve, __setValve] = Reference.tuple<number>(conveyor_defaults.valve)
+  const [getBacklogsLimit, setBacklogsLimitState] = Reference.tuple(conveyor_defaults.backlogs_limit)
+  const [getBacklogs, setBacklogs] = Reference.tuple<Task<Payload>[]>([])
 
   const task_done_pool = new WeakMap<TaskID, Signal<ConveyorSendResult<ProcessorReturn>>>()
   function triggerDoneSignal(task_id: TaskID, result: ConveyorSendResult<ProcessorReturn>) {
@@ -222,113 +221,133 @@ export function Conveyor<Payload, ProcessorReturn>(
     }
   }
 
+  let is_starting = false
+  let need_start = false
+
   function startProcessing() {
-    while (!isDestroy()) {
-      const concurrency = getValve()
+    // 信号监听器内可能同步调用 retireOne / setValve / send 等 API，
+    // 从而重入 startProcessing。这里把重入折叠回当前循环，避免在
+    // sig_processor_will_process 的监听器内再次触发同一个 Signal。
+    if (is_starting) {
+      need_start = true
+      return
+    }
 
-      if (!(processing_slots.size < concurrency)) { return }
+    is_starting = true
+    try {
+      do {
+        need_start = false
 
-      const tasks = getBacklogs()
-      if (tasks.length === 0) { return }
+        while (!isDestroy()) {
+          const concurrency = getValve()
 
-      // 一次只取一个任务；启动后继续循环补位，每轮重新检查 destroy。
-      const task = tasks[0]
-      setBacklogs(tasks.slice(1))
-      processing_slots.add(task)
+          if (!(processing_slots.size < concurrency)) { break }
 
-      const abort_signal = getAbortSignal(task.id)
+          const tasks = getBacklogs()
+          if (tasks.length === 0) { break }
 
-      waitingTimer.stop(task.id)
-      setTaskStatus(task.id, 'processing')
+          // 一次只取一个任务；启动后继续循环补位，每轮重新检查 destroy。
+          const task = tasks[0]
+          setBacklogs(tasks.slice(1))
+          processing_slots.add(task)
 
-      const cancelDestroyedWatcher = Signal.once(sig_destroyed, () => {
-        if (!taskIsTerminalStatus(task.id)) {
-          abort_signal.trigger('destroy')
+          const abort_signal = getAbortSignal(task.id)
+
           waitingTimer.stop(task.id)
-          processingTimer.stop(task.id)
-          setTaskStatus(task.id, 'destroyed/in_processing')
-          triggerDoneSignal(task.id, { scene: 'destroyed/in_processing' })
-        }
-      })
+          setTaskStatus(task.id, 'processing')
 
-      const [isProcessingTimeout, setProcessingTimeout] = Memo(false)
+          const cancelDestroyedWatcher = Signal.once(sig_destroyed, () => {
+            if (!taskIsTerminalStatus(task.id)) {
+              abort_signal.trigger('destroy')
+              waitingTimer.stop(task.id)
+              processingTimer.stop(task.id)
+              setTaskStatus(task.id, 'destroyed/in_processing')
+              triggerDoneSignal(task.id, { scene: 'destroyed/in_processing' })
+            }
+          })
 
-      processingTimer.mount(task.id, (elapsed_time) => {
-        if (!taskIsTerminalStatus(task.id)) {
-          setProcessingTimeout(true)
+          const [isProcessingTimeout, setProcessingTimeout] = Reference.tuple(false)
 
-          cancelDestroyedWatcher()
+          processingTimer.mount(task.id, (elapsed_time) => {
+            if (!taskIsTerminalStatus(task.id)) {
+              setProcessingTimeout(true)
 
-          abort_signal.trigger('timeout')
+              cancelDestroyedWatcher()
 
-          processing_slots.delete(task)
-          setTaskStatus(task.id, 'timeout/in_processing')
+              abort_signal.trigger('timeout')
 
-          triggerDoneSignal(task.id, { scene: 'timeout/in_processing', elapsed_time })
+              processing_slots.delete(task)
+              setTaskStatus(task.id, 'timeout/in_processing')
 
-          startProcessing()
-        }
-      })
+              triggerDoneSignal(task.id, { scene: 'timeout/in_processing', elapsed_time })
 
-      const execProcessor = () => {
-        let promiseMiddle: Promise<ProcessorReturn>
-        try {
-          promiseMiddle = Promise.resolve(
-            processor(task.payload, { id: task.id, abort_signal })
-          )
-        } catch (error) {
-          promiseMiddle = Promise.reject(error)
-        }
+              startProcessing()
+            }
+          })
 
-        promiseMiddle.then(return_value => {
-          if (taskIsProcessing(task.id)) {
-            setTaskStatus(task.id, 'done')
-            triggerDoneSignal(task.id, {
-              scene: 'done',
-              return_value
+          const execProcessor = () => {
+            let promiseMiddle: Promise<ProcessorReturn>
+            try {
+              promiseMiddle = Promise.resolve(
+                processor(task.payload, { id: task.id, abort_signal })
+              )
+            } catch (error) {
+              promiseMiddle = Promise.reject(error)
+            }
+
+            promiseMiddle.then(return_value => {
+              if (taskIsProcessing(task.id)) {
+                setTaskStatus(task.id, 'done')
+                triggerDoneSignal(task.id, {
+                  scene: 'done',
+                  return_value
+                })
+                signals.sig_processor_done.trigger(task)
+              }
+            }).catch(error => {
+              if (taskIsProcessing(task.id)) {
+                setTaskStatus(task.id, 'failure')
+                triggerDoneSignal(task.id, {
+                  scene: 'processor_failure',
+                  error
+                })
+                signals.sig_processor_failure.trigger({ task, error })
+              }
+            }).finally(() => {
+              if (!isProcessingTimeout()) {
+                processingTimer.stop(task.id)
+                cancelDestroyedWatcher()
+                processing_slots.delete(task)
+                signals.sig_processor_processed.trigger(task)
+                startProcessing()
+              }
             })
-            signals.sig_processor_done.trigger(task)
           }
-        }).catch(error => {
-          if (taskIsProcessing(task.id)) {
-            setTaskStatus(task.id, 'failure')
-            triggerDoneSignal(task.id, {
-              scene: 'processor_failure',
-              error
-            })
-            signals.sig_processor_failure.trigger({ task, error })
-          }
-        }).finally(() => {
-          if (!isProcessingTimeout()) {
+
+          task[sym_hook_willProcess]()
+
+          signals.sig_processor_will_process.trigger(task)
+
+          // 这里再判断 isDestroy() / taskIsProcessing()，是因为上面刚触发了
+          // sig_processor_will_process，它的 handler 可能同步调用 destroy() 或
+          // retireOne()：
+          // - destroy() 之后不能再启动 processor；
+          // - retireOne() 之后任务已不在 processing，也不能再启动 processor。
+          if (isDestroy()) {
+            cancelDestroyedWatcher()
+            waitingTimer.stop(task.id)
             processingTimer.stop(task.id)
+            processing_slots.delete(task)
+          } else if (!taskIsProcessing(task.id)) {
             cancelDestroyedWatcher()
             processing_slots.delete(task)
-            signals.sig_processor_processed.trigger(task)
-            startProcessing()
+          } else {
+            execProcessor()
           }
-        })
-      }
-
-      task[sym_hook_willProcess]()
-
-      signals.sig_processor_will_process.trigger(task)
-
-      // 这里再判断 isDestroy() / taskIsProcessing()，是因为上面刚触发了
-      // sig_processor_will_process，它的 handler 可能同步调用 destroy() 或
-      // retireOne()：
-      // - destroy() 之后不能再启动 processor；
-      // - retireOne() 之后任务已不在 processing，也不能再启动 processor。
-      if (isDestroy()) {
-        cancelDestroyedWatcher()
-        waitingTimer.stop(task.id)
-        processingTimer.stop(task.id)
-        processing_slots.delete(task)
-      } else if (!taskIsProcessing(task.id)) {
-        cancelDestroyedWatcher()
-        processing_slots.delete(task)
-      } else {
-        execProcessor()
-      }
+        }
+      } while (need_start && !isDestroy())
+    } finally {
+      is_starting = false
     }
   }
 
@@ -470,7 +489,7 @@ export function Conveyor<Payload, ProcessorReturn>(
     }),
     setBacklogsLimit: WithDestroy(n => {
       assertBacklogsLimit(n)
-      setBacklogsLimitMemo(n)
+      setBacklogsLimitState(n)
     }),
     setWaitingTimeout: WithDestroy(waitingTimer.setTimeout),
     setProcessingTimeout: WithDestroy(processingTimer.setTimeout),

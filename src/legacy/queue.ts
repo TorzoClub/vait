@@ -1,4 +1,4 @@
-import { Memo, MemoGetter, MemoSetter } from '../memo'
+import { Memo, MemoGetter, MemoSetter } from './memo'
 import { OuterPromise } from '../outer-promise'
 import { removeByItem } from '../internal/utils'
 import { nextTick } from '../next-tick'

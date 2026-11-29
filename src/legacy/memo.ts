@@ -1,5 +1,5 @@
-import { Signal } from './signal'
-import { type Brand, removeByItem } from './internal/utils'
+import { Signal } from '../signal'
+import { type Brand, removeByItem } from '../internal/utils'
 
 type FuncType = 'getter' | 'setter' | 'before' | 'after'
 
@@ -155,7 +155,12 @@ export const ChangedSignal = <D>(
 
   const watchingMemo = Memo<D>( Memo.value(observer_memo) )
   Memo.forward(watchingMemo, observer_memo)
-  Memo.watch(watchingMemo, changed_signal.triggerCareError)
+  Memo.watch(watchingMemo, value => {
+    const result = changed_signal.triggerWithFailfast(value)
+    if (result.scene === 'has_error') {
+      throw result.errors[0]
+    }
+  })
 
   return [watchingMemo, changed_signal.receive] as const
 }

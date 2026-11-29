@@ -1,4 +1,4 @@
-import { Memo, WithValidating } from '../memo'
+import { Memo, WithValidating } from './memo'
 import { nextTick } from '../next-tick';
 import { Wait } from '../wait'
 

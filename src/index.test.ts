@@ -1,0 +1,48 @@
+import {
+  Memo,
+  Memory,
+  MemoryError,
+  Reference,
+  Signal,
+  SignalReentrancyError,
+  type MemoryOptions,
+  type MemoryValidator,
+  type TriggerResult,
+} from './index'
+
+describe('public entry', () => {
+  test('导出 Memory、Reference、MemoryError 与 Legacy Memo', () => {
+    const ref: Reference<number> = Reference(1)
+    expect(ref.get()).toBe(1)
+    ref.mutate(2)
+    expect(ref.get()).toBe(2)
+
+    const [get_ref, mutate_ref] = Reference.tuple(3)
+    expect(get_ref()).toBe(3)
+    mutate_ref(4)
+    expect(get_ref()).toBe(4)
+
+    const validator: MemoryValidator<number> = value => {
+      if (value < 0) {
+        throw new RangeError('negative')
+      }
+    }
+    const options: MemoryOptions<number> = { validator }
+    const memory: Memory<number> = Memory(5, options)
+    memory.update(6)
+    expect(memory.get()).toBe(6)
+
+    expect(new MemoryError('boom')).toBeInstanceOf(MemoryError)
+    expect(Memo(0)[0]()).toBe(0)
+
+    const sig = Signal<number>()
+    let received = 0
+    sig.receive(value => {
+      received = value
+    })
+    const result: TriggerResult = sig.trigger(7)
+    expect(result).toEqual({ scene: 'done' })
+    expect(received).toBe(7)
+    expect(new SignalReentrancyError('boom')).toBeInstanceOf(Error)
+  })
+})

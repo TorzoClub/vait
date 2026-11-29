@@ -76,30 +76,51 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
 const message = await withTimeout(waitForMessage(), 3000)
 ```
 
-### 带校验的状态与变更通知（Memo）
+### 带校验的状态与变更通知（Memory）
 
 ```ts
-import { Memo } from 'vait'
+import { Memory, Signal } from 'vait'
 
-const count = Memo(0)
-
-Memo.addValidator(count, v => {
-  return Number.isInteger(v) && v >= 0 ? undefined : 'count 必须是非负整数'
+const changed = Signal<number>()
+const count = Memory(0, {
+  validator: v => {
+    if (!Number.isInteger(v) || v < 0) {
+      throw new RangeError('count 必须是非负整数')
+    }
+  },
+  sig_updated: changed,
 })
 
-const cancel = Memo.watch(count, v => console.log('count changed:', v))
+const cancel = changed.receive(v => console.log('count changed:', v))
 
-Memo.change(count, 5) // 打印 count changed: 5
+count.update(5) // 打印 count changed: 5
 
 try {
-  Memo.change(count, 1.5) // 抛 MemoError
+  count.update(1.5) // 抛 RangeError
 } catch (err) {
   console.log('被拒绝:', (err as Error).message)
 }
 
-console.log(Memo.value(count)) // 5，校验失败不会写入
+console.log(count.get()) // 5，校验失败不会写入
 cancel()
 ```
+
+### 只需要可变引用（Reference）
+
+```ts
+import { Reference } from 'vait'
+
+const ref = Reference(0)
+ref.mutate(1) // 不做校验，也不通知
+ref.get()     // 1
+
+const [get, mutate] = Reference.tuple(0)
+mutate(2)
+get()         // 2
+```
+
+`Reference` 是 raw 写入原语。需要校验或变更通知时使用 [`Memory`](./memory.md)。
+
 
 ## Legacy 示例
 

@@ -59,7 +59,10 @@ export function ReactiveMemo<D>(_m: Memo<D>) {
 
   const rm = LifeCycleMemo(_m, (new_data) => {
     try {
-      sig_will_change.triggerCareError(new_data)
+      const result = sig_will_change.triggerWithFailfast(new_data)
+      if (result.scene === 'has_error') {
+        throw result.errors[0]
+      }
     } catch (cause) {
       if (cause instanceof ValidatorError) {
         throw new TypeError(`validator error: ${cause.message}`, { cause })

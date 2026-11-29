@@ -87,5 +87,5 @@ ev.isEmpty('message') // true
 
 - 事件名与 payload 类型由泛型 `EventSetting` 决定，编译期即可校验。
 - `on` 的类型声明返回 `void`；取消监听应使用 `cancelReceive(name, handler)`，不要依赖 `on` 的返回值。
-- `emit` 与 `Signal.trigger` 采用相同的错误策略：忽略监听器错误，继续执行其余监听器。
+- `emit` 忽略监听器错误并继续执行其余监听器，同时通过 `console.warn` 提示；`Signal.trigger` 现在把监听器错误放进 `TriggerResult` 返回，由调用方决定如何处理。
 - 与 `Signal` 的区别：`Event` 支持多个命名事件；`Signal` 每个实例只有一种 payload 类型。

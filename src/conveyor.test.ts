@@ -963,7 +963,7 @@ test('Timer 动态缩减：当新的超时时间小于已经流逝的时间时�
   // 动态设为 100ms (已超时)
   con.setProcessingTimeout(100)
 
-  // 推进 1ms 触发 Timer 内部的 Memo.watch 回调
+  // 推进 1ms 触发 Timer 内部的 Reference 回调
   await vi.advanceTimersByTimeAsync(1)
 
   expect(abortFn).toHaveBeenCalledWith('timeout')
