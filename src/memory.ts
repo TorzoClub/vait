@@ -15,6 +15,7 @@ export type Memory<V> = Readonly<{
 }>
 
 export class MemoryError extends Error {
+  name: 'MemoryError'
   constructor(message: string, opts?: { cause?: unknown }) {
     super(message, opts)
     this.name = 'MemoryError'
@@ -68,18 +69,15 @@ export function Memory<V>(
   init_val: V,
   opts: MemoryOptions<V> = {},
 ): Memory<V> {
-  if (opts.checker) {
-    opts.checker(init_val)
-  }
+  if (opts.checker) { opts.checker(init_val) }
 
   const ref = Reference(init_val)
-  const update = ReentrancyGuard(
-    () => new MemoryError(DESC_UPDATE_REENTRY),
-    MakeUpdate(ref, opts),
-  )
 
   return {
     get: ref.get,
-    update,
+    update: ReentrancyGuard(
+      () => new MemoryError(DESC_UPDATE_REENTRY),
+      MakeUpdate(ref, opts),
+    ),
   }
 }
