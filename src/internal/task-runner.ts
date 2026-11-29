@@ -13,8 +13,18 @@ type TaskRunner = {
   runTask<R>(fn: TaskFn<R>): Promise<RunResult<R>>
 }
 
+function checkCapacity(capacity: number) {
+  if (capacity < 0) {
+    throw new RangeError('capacity should >= 0')
+  } else if (capacity !== Infinity && !Number.isInteger(capacity)) {
+    throw new TypeError('capacity should be integer or Infinity')
+  }
+}
+
 export function TaskRunner(): TaskRunner {
-  const capacity = Memory(1)
+  const capacity = Memory(1, {
+    checker: checkCapacity
+  })
 
   const processing_slots = new Set<Promise<any>>()
 
@@ -25,15 +35,7 @@ export function TaskRunner(): TaskRunner {
   return {
     isFull,
 
-    setCapacity(new_capacity) {
-      if (new_capacity < 0) {
-        throw new RangeError('capacity should >= 0')
-      } else if (new_capacity !== Infinity && !Number.isInteger(new_capacity)) {
-        throw new TypeError('capacity should be integer or Infinity')
-      } else {
-        capacity.update(new_capacity)
-      }
-    },
+    setCapacity: capacity.update,
 
     async runTask(fn) {
       if (isFull()) {

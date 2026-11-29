@@ -1,4 +1,4 @@
-import { Memory, MemoryError, type MemoryOptions, type MemoryValidator } from './memory'
+import { Memory, MemoryError, type MemoryOptions, type MemoryChecker } from './memory'
 import { Signal } from './signal'
 
 function expectVoid(value: void) {
@@ -76,7 +76,7 @@ describe('Memory', () => {
     })
 
     const memory = Memory(0, {
-      validator(value) {
+      checker(value) {
         calls.push(value)
       },
       sig_updated: sig,
@@ -93,7 +93,7 @@ describe('Memory', () => {
   test('初始值校验失败时抛原错误且不创建实例', () => {
     const error = new Error('invalid initial value')
     const sig = Signal<number>()
-    let validator_calls = 0
+    let checker_calls = 0
     let signal_calls = 0
 
     sig.receive(() => {
@@ -103,8 +103,8 @@ describe('Memory', () => {
     let caught: unknown = undefined
     try {
       Memory(-1, {
-        validator(value) {
-          validator_calls += 1
+        checker(value) {
+          checker_calls += 1
           if (value < 0) {
             throw error
           }
@@ -116,15 +116,15 @@ describe('Memory', () => {
     }
 
     expect(caught).toBe(error)
-    expect(validator_calls).toBe(1)
+    expect(checker_calls).toBe(1)
     expect(signal_calls).toBe(0)
   })
 
-  test('只有 validator 时每次 update 都校验且不触发通知', () => {
+  test('只有 checker 时每次 update 都校验且不触发通知', () => {
     const calls: number[] = []
     const error = new Error('negative value')
     const memory = Memory(0, {
-      validator(value) {
+      checker(value) {
         calls.push(value)
         if (value < 0) {
           throw error
@@ -159,7 +159,7 @@ describe('Memory', () => {
     })
 
     const memory = Memory(0, {
-      validator(value) {
+      checker(value) {
         calls.push(value)
         if (value < 0) {
           throw error
@@ -245,12 +245,12 @@ describe('Memory', () => {
     )
   })
 
-  test('validator 内重入时抛出 MemoryError，值不变', () => {
+  test('checker 内重入时抛出 MemoryError，值不变', () => {
     let armed = false
     let memory!: Memory<number>
 
     memory = Memory(0, {
-      validator(value) {
+      checker(value) {
         if (armed) {
           memory.update(value + 1)
         }
@@ -271,12 +271,12 @@ describe('Memory', () => {
   })
 
   test('类型契约：Readonly、options 与 MemoryError', () => {
-    const validator: MemoryValidator<number> = value => {
+    const checker: MemoryChecker<number> = value => {
       if (value < 0) {
         throw new RangeError('negative')
       }
     }
-    const options: MemoryOptions<number> = { validator }
+    const options: MemoryOptions<number> = { checker }
     const memory: Memory<number> = Memory(0, options)
     const get: () => number = memory.get
 

@@ -2,10 +2,10 @@ import { ReentrancyGuard } from './internal/utils'
 import { Reference } from './ref'
 import { type Signal } from './signal'
 
-export type MemoryValidator<V> = (v: V) => void
+export type MemoryChecker<V> = (v: V) => void
 
 export type MemoryOptions<V> = Readonly<{
-  validator?: MemoryValidator<V>
+  checker?: MemoryChecker<V>
   sig_updated?: Signal<V>
 }>
 
@@ -39,17 +39,17 @@ function triggerUpdated<V>(sig_updated: Signal<V>, new_val: V): void {
 
 function MakeUpdate<V>(
   ref: Reference<V>,
-  { validator, sig_updated }: MemoryOptions<V>,
+  { checker, sig_updated }: MemoryOptions<V>,
 ): (new_val: V) => void {
-  if (validator && sig_updated) {
+  if (checker && sig_updated) {
     return (new_val) => {
-      validator(new_val)
+      checker(new_val)
       ref.mutate(new_val)
       triggerUpdated(sig_updated, new_val)
     }
-  } else if (validator) {
+  } else if (checker) {
     return (new_val) => {
-      validator(new_val)
+      checker(new_val)
       ref.mutate(new_val)
     }
   } else if (sig_updated) {
@@ -68,8 +68,8 @@ export function Memory<V>(
   init_val: V,
   opts: MemoryOptions<V> = {},
 ): Memory<V> {
-  if (opts.validator) {
-    opts.validator(init_val)
+  if (opts.checker) {
+    opts.checker(init_val)
   }
 
   const ref = Reference(init_val)

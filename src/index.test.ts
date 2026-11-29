@@ -6,7 +6,7 @@ import {
   Signal,
   SignalReentrancyError,
   type MemoryOptions,
-  type MemoryValidator,
+  type MemoryChecker,
   type TriggerResult,
 } from './index'
 
@@ -22,12 +22,12 @@ describe('public entry', () => {
     mutate_ref(4)
     expect(get_ref()).toBe(4)
 
-    const validator: MemoryValidator<number> = value => {
+    const checker: MemoryChecker<number> = value => {
       if (value < 0) {
         throw new RangeError('negative')
       }
     }
-    const options: MemoryOptions<number> = { validator }
+    const options: MemoryOptions<number> = { checker }
     const memory: Memory<number> = Memory(5, options)
     memory.update(6)
     expect(memory.get()).toBe(6)

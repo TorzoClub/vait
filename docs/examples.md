@@ -83,7 +83,7 @@ import { Memory, Signal } from 'vait'
 
 const changed = Signal<number>()
 const count = Memory(0, {
-  validator: v => {
+  checker: v => {
     if (!Number.isInteger(v) || v < 0) {
       throw new RangeError('count 必须是非负整数')
     }
