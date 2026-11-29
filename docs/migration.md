@@ -8,6 +8,7 @@
 
 - **新增 `Reference`**：最小可变引用，只有 `get` / `mutate` 与 `Reference.tuple`，不做校验、不发出通知。详见 [`Reference`](./reference.md)。
 - **新增 `Memory`**：在 `Reference` 之上的安全状态容器，构造时可声明 checker 与 `sig_updated` 信号，支持初始值校验、变更通知与重入保护。详见 [`Memory`](./memory.md)。
+- **`nextTick` 归为 Deprecated**：源码移至 `src/deprecated/next-tick.ts`，不再从包入口导出；新代码使用 [`nextMicrotask`](./primitives.md#nextmicrotask)，实现仍为 `Promise.resolve()`，但名称明确表示微任务。
 - **Signal 触发 API 调整**：`trigger` 现在执行全部监听器并返回 `TriggerResult`（错误在 `errors` 中），新增 `triggerWithFailfast`；移除 `triggerCareError` 与 `SignalError`。同时，在监听器内重入触发同一个 Signal 会抛 `SignalReentrancyError`，该错误会被外层触发收集。详见 [`Signal`](./signal.md)。
 - **`Memo` / `WithValidating` / `ChangedSignal` 归为 Legacy**：源码移动到 `src/legacy/memo.ts`，文档移动到 [`docs/legacy/memo.md`](./legacy/memo.md)，仍从包入口导出，行为保持，但不再主动增加能力。新代码使用 `Reference` / `Memory` / `Signal`。
 - **新增 `Conveyor`**：用于长期任务提交、背压、等待 / 处理超时、中断和结构化结果。新代码的任务编排优先使用 [`Conveyor`](./conveyor.md)。

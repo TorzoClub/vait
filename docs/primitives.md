@@ -4,7 +4,7 @@
 import {
   OuterPromise,
   Wait, WaitingRejected,
-  nextTick,
+  nextMicrotask,
   Timer,
   timeout, rejectTimeout, TimeoutRejected,
 } from 'vait'
@@ -79,12 +79,12 @@ try {
 
 ---
 
-## nextTick
+## nextMicrotask
 
 返回一个已 resolve 的 Promise，用于把后续逻辑推迟到微任务队列。
 
 ```ts
-await nextTick()
+await nextMicrotask()
 ```
 
 **细节**
@@ -92,6 +92,7 @@ await nextTick()
 - 实现就是 `Promise.resolve()`，等价于 `await Promise.resolve()`。
 - 它是**微任务**，不等价于 `setImmediate` / `setTimeout(fn, 0)`（宏任务）。
 - 队列内部用它保证“投递任务后不立即同步执行”。
+- 旧名称 `nextTick` 已移至 `src/deprecated/next-tick.ts`，不再从包入口导出；需要迁移旧代码时改用 `nextMicrotask`，二者实现一致。
 
 ---
 

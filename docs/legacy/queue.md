@@ -35,7 +35,7 @@ console.log(value) // done
 - 不传参数返回 `Queue`（其 `signal` 为 `undefined`）。
 - 传入 `QueueSignal()` 返回带信号的 `QueueWithSignal`。
 - 默认并发度为 **1**（串行）。
-- 投递任务后**不会同步执行**，而是等到一个微任务（`nextTick`）之后开始。
+- 投递任务后**不会同步执行**，而是等到一个微任务（`nextMicrotask`）之后开始。
 - 单个任务失败不会让队列停止；错误通过 `signal.ERROR` 或 `runTask` 的 Promise 暴露。
 
 ### 成员一览
@@ -209,7 +209,7 @@ q.task(7, async () => { throw new Error('boom') })
 
 1. **`task` 返回 `void`**：`const p = q.task(...)` 拿到的不是 Promise。需要等待结果时应使用 `runTask`。
 2. **任务在微任务后执行**：`q.task(fn)` 之后同步读取状态已是 `'running'`，但任务函数体尚未运行。
-3. **`setMaxConcurrent` 会校验**：必须是非负整数或 `Infinity`，否则抛 `RangeError` / `TypeError`；设为 `0` 可暂停派发新任务。并发上限的变化在下一个微任务继续派发（内部使用 `Memo.watch` + `nextTick`），不是同步生效。
+3. **`setMaxConcurrent` 会校验**：必须是非负整数或 `Infinity`，否则抛 `RangeError` / `TypeError`；设为 `0` 可暂停派发新任务。并发上限的变化在下一个微任务继续派发（内部使用 `Memo.watch` + `nextMicrotask`），不是同步生效。
 4. **`setTasks` 是纯 setter**：它只替换待执行任务列表，不会启动处于 `pause` 的队列；需要入队并启动时应使用 `task`。
 5. **`getTasks` 返回内部数组**：外部直接修改会影响内部状态；需要快照时应使用 `[...q.getTasks()]`。
 6. **`setTasks` 配合 `WILL_PROCESS`**：可在取出任务前实现撤销 / 过滤。

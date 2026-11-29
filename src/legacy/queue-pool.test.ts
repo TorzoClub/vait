@@ -1,4 +1,4 @@
-import { nextTick } from "../next-tick"
+import { nextMicrotask } from "../next-microtask"
 import { Queue } from "./queue"
 import { QueuePool } from "./queue-pool"
 import { Signal } from "../signal"

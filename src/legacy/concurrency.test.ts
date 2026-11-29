@@ -1,7 +1,7 @@
 import assert from 'assert'
 import { timeout } from '../timeout'
 import { Wait } from '../wait'
-import { nextTick } from '../next-tick'
+import { nextMicrotask } from '../next-microtask'
 import { Signal } from '../signal'
 import { concurrency } from './concurrency'
 import { Memo } from './memo'
@@ -215,7 +215,7 @@ test('concurrency() should dynamically change the max concurrency', async () => 
           resolved_idx_list.push(idx)
         })
       } else {
-        return nextTick().then(() => {
+        return nextMicrotask().then(() => {
           resolved_idx_list.push(idx)
         })
       }

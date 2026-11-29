@@ -1,7 +1,7 @@
 import { Memo, MemoGetter, MemoSetter } from './memo'
 import { OuterPromise } from '../outer-promise'
 import { removeByItem } from '../internal/utils'
-import { nextTick } from '../next-tick'
+import { nextMicrotask } from '../next-microtask'
 import { Signal } from '../signal'
 import { concurrency } from './concurrency'
 
@@ -123,7 +123,7 @@ export function Queue<S extends void | QueueSignal>(signal?: S) {
 
   function startProcessing() {
     return (
-      nextTick().then(() => (
+      nextMicrotask().then(() => (
         concurrency(
           concurrencyValve,
           QueueTaskIterator(),

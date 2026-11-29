@@ -63,7 +63,7 @@ import { Executor } from './src' // 等价于 ./src/index.ts
 ## 命名与设计约定
 
 1. **大写开头的是工厂函数**：`Wait()`、`Signal()`、`Reference()`、`Memory()`、`Timer()`、`Conveyor()` 返回对象或元组；`Executor` 直接返回函数。`Queue()`、`Memo()`、`Sequence`、`Concurrent` 属于 Legacy，同样按此约定。
-2. **小写开头的是普通函数**：`timeout`、`nextTick`、`runTask`、`concurrency`（Legacy）、`concurrentMap`（Legacy）。
+2. **小写开头的是普通函数**：`timeout`、`nextMicrotask`、`runTask`、`concurrency`（Legacy）、`concurrentMap`（Legacy）。
 3. **元组返回值按位置解构**：`const [waiting, go] = Wait()`、`const [get, mutate] = Reference.tuple(0)`、`const [resolve, reject, promise] = OuterPromise()`。`Memory` 返回对象，使用 `memory.get()` / `memory.update()`。
 4. **注册监听返回取消函数**：`Signal.receive`、`Signal.once` 返回 `() => void`；`Memory` 通过 `sig_updated` 接入信号。Legacy `Memo.watch` / `Memo.addValidator` / `Memo.forward` 的约定保持不变。
 5. **错误策略**：队列和任务池里单个任务失败不会中断整体；`Signal.trigger` 执行全部监听器并返回 `TriggerResult`（监听器错误在 `errors` 中），需要遇到首个错误即停止时使用 `triggerWithFailfast`；在监听器内重入触发同一个 Signal 会抛 `SignalReentrancyError`；`Memory` 检查 `sig_updated.trigger` 的结果，并通过 `console.warn` 分类打印重入错误与监听器内部错误，观察者错误不回滚已写入的值；checker 错误保持原样，checker 内重入抛 `MemoryError`；`concurrency`（Legacy）采用首个错误向外抛出的语义；`Conveyor` 将 processor 的错误作为 `processor_failure` 结果返回，而不是让 `send()` reject；`Executor` 会把 `processor_failure` 还原成原始错误 reject。

@@ -82,7 +82,7 @@ valve.set(5)  // 继续派发任务
 await running
 ```
 
-> 并发上限的变化会在**下一个微任务**生效（内部通过 `Memo.watch` + `nextTick` 触发重新派发）。
+> 并发上限的变化会在**下一个微任务**生效（内部通过 `Memo.watch` + `nextMicrotask` 触发重新派发）。
 
 ---
 

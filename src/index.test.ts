@@ -2,6 +2,7 @@ import {
   Memo,
   Memory,
   MemoryError,
+  nextMicrotask,
   Reference,
   Signal,
   SignalReentrancyError,
@@ -44,5 +45,6 @@ describe('public entry', () => {
     expect(result).toEqual({ scene: 'done' })
     expect(received).toBe(7)
     expect(new SignalReentrancyError('boom')).toBeInstanceOf(Error)
+    expect(typeof nextMicrotask).toBe('function')
   })
 })

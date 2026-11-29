@@ -5,7 +5,7 @@ import { Wait } from '../wait'
 import { Memo } from './memo'
 import { Signal } from '../signal'
 import { concurrency } from './concurrency'
-import { nextTick } from '../next-tick'
+import { nextMicrotask } from '../next-microtask'
 
 test('runTask (Queue', async () => {
   const q = Queue()

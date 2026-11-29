@@ -1,4 +1,4 @@
-import { nextTick } from '../next-tick'
+import { nextMicrotask } from '../next-microtask'
 import { TaskRunner } from './task-runner'
 
 function expectVoid(value: void) {
@@ -33,7 +33,7 @@ describe('TaskRunner', () => {
     expect(events).toEqual([])
     expect(settled).toBe(false)
 
-    await nextTick()
+    await nextMicrotask()
     expect(events).toEqual(['start'])
     expect(settled).toBe(false)
     expect(runner.isFull()).toBe(true)
@@ -63,7 +63,7 @@ describe('TaskRunner', () => {
       return 1
     })
 
-    await nextTick()
+    await nextMicrotask()
     expect(events).toEqual(['first'])
 
     const second_body = async () => {
@@ -74,7 +74,7 @@ describe('TaskRunner', () => {
     const overflow = await runner.runTask(second_body)
     expect(overflow).toEqual({ scene: 'overflow' })
 
-    await nextTick()
+    await nextMicrotask()
     expect(events).toEqual(['first'])
 
     gate.resolve()
@@ -109,7 +109,7 @@ describe('TaskRunner', () => {
     const first = runner.runTask(task(0))
     const second = runner.runTask(task(1))
 
-    await nextTick()
+    await nextMicrotask()
     expect(events).toEqual(['task-0:start', 'task-1:start'])
     expect(max_active).toBe(2)
 
@@ -119,7 +119,7 @@ describe('TaskRunner', () => {
     })
     expect(overflow).toEqual({ scene: 'overflow' })
 
-    await nextTick()
+    await nextMicrotask()
     expect(events).toEqual(['task-0:start', 'task-1:start'])
 
     gates[0].resolve()
@@ -173,7 +173,7 @@ describe('TaskRunner', () => {
       return index
     }))
 
-    await nextTick()
+    await nextMicrotask()
     expect(max_active).toBe(3)
 
     gates.forEach(gate => gate.resolve())
@@ -234,7 +234,7 @@ describe('TaskRunner', () => {
       return 1
     })
 
-    await nextTick()
+    await nextMicrotask()
     expect(events).toEqual(['first:start'])
 
     const blocked = await runner.runTask(async () => {
@@ -255,7 +255,7 @@ describe('TaskRunner', () => {
       return 2
     })
 
-    await nextTick()
+    await nextMicrotask()
     expect(events).toEqual(['first:start', 'second:start'])
     expect(max_active).toBe(2)
 
@@ -285,7 +285,7 @@ describe('TaskRunner', () => {
       return index
     }))
 
-    await nextTick()
+    await nextMicrotask()
     expect(events).toEqual(['task-0', 'task-1', 'task-2'])
 
     expectVoid(runner.setCapacity(1))
@@ -324,7 +324,7 @@ describe('TaskRunner', () => {
       return 1
     })
 
-    await nextTick()
+    await nextMicrotask()
     expect(events).toEqual(['first'])
 
     const overflow = await runner.runTask(async () => {
@@ -442,7 +442,7 @@ describe('TaskRunner', () => {
 
     expect(outer).toEqual({ scene: 'resolve', value: 'outer-done' })
 
-    await nextTick()
+    await nextMicrotask()
     expect(events).toEqual(['outer', 'inner:start'])
     expect(inner_promise).toBeDefined()
     expect(runner.isFull()).toBe(false)
@@ -503,7 +503,7 @@ describe('TaskRunner', () => {
       return 'a'
     })
 
-    await nextTick()
+    await nextMicrotask()
     expect(events).toEqual(['a:start'])
 
     const b_result = await runner_b.runTask(async () => {

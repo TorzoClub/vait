@@ -35,7 +35,7 @@
 | 分组 | 文档 | 稳定性 | 内容 |
 | --- | --- | --- | --- |
 | 入门 | [安装与调用](./getting-started.md) | — | 环境要求、安装、引入、构建测试、命名约定 |
-| 基础原语 | [基础异步原语](./primitives.md) | Stable | `OuterPromise`、`Wait`、`nextTick`、`timeout`、`rejectTimeout` |
+| 基础原语 | [基础异步原语](./primitives.md) | Stable | `OuterPromise`、`Wait`、`nextMicrotask`、`timeout`、`rejectTimeout` |
 | 调度与并发 | [批量执行：Executor](./executor.md) | Stable | 内部 Conveyor、并发 / 背压 / 超时、销毁 |
 | API Reference | [定时器：Timer](./timer.md) | Stable | `set` / `cancel` / `countdown` / `elapsedTime` 与状态语义 |
 | API Reference | [信号：Signal](./signal.md) | Stable | `Signal`、`Signal.once`、`Signal.wait` |
