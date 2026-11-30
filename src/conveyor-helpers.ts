@@ -1,11 +1,12 @@
 import {
   type ConveyorInstance,
   type ConveyorSendResult,
+  type Processor,
   type RetireCauseOf,
   type SentTask,
+  type TaskHandle,
 } from './conveyor'
 import { D_CONVEYOR_RETIRE_CAUSE } from './internal/defaults'
-import { Reference } from './ref'
 import { Timer } from './timer'
 
 // destroy 的组合替代：先暂停，再 retire 所有 waiting / processing 任务。
@@ -28,93 +29,141 @@ export function cleanupConveyor<
   }
 }
 
-/** 超时到点后，任务会被 retire 成 `retired/*` 并携带 `cause: 'timeout'`。 */
+/** 超时退休时约定的 cause；`isTimeoutResult` 以此判断结果是否由超时产生。 */
 export const TIMEOUT_RETIRE_CAUSE = 'timeout' as const
 
-export type TimeoutRetire = Readonly<{
-  /** 取消超时；任务已经结算或已经超时时调用无副作用。 */
-  cancel(): void
-  /** 超时是否已经触发（即是否调用过 `retireOne`）；任务先结算时为 `false`。 */
-  isTimedOut(): boolean
+function assertTime(time: number) {
+  if (!Number.isSafeInteger(time)) {
+    throw new TypeError('time should be a safe integer')
+  } else if (time < 0) {
+    throw new RangeError('time should >= 0')
+  }
+}
+
+export type ProcessorTimerOptions<
+  Payload,
+  ProcessorReturn,
+  C extends string = never,
+> = Readonly<{
+  /** 从 processor 开始执行算起的超时时间；`Infinity` 表示不超时。 */
+  time: number
+  /** 自定义时间源，默认 `Date.now`。 */
+  clock?: () => number
+  /** 超时回调，通常在这里调用 `con.retireOne(handle, { cause: 'timeout' })`。 */
+  onTimeout?: (handle: TaskHandle) => void
+  /** 实际的业务 processor。 */
+  processor: Processor<Payload, ProcessorReturn, C>
 }>
 
-export type RetireAfterTimeoutOptions = Readonly<{
+/**
+ * 给 processor 加上「执行超时」：processor 开始执行时启动计时，超时后调用
+ * `onTimeout(handle)`；processor 结束、抛错或任务被 retire 时自动取消计时。
+ *
+ * ```ts
+ * const con = Conveyor<number, void, 'timeout'>(ProcessorTimer({
+ *   time: 3000,
+ *   onTimeout(handle) {
+ *     con.retireOne(handle, { cause: 'timeout' })
+ *   },
+ *   async processor(payload, { retire_signal }) { ... },
+ * }))
+ * ```
+ *
+ * 计时只覆盖 processing 阶段；需要从 `send` 开始计时（含 waiting 阶段）时使用
+ * {@link SendTimer}。
+ */
+export function ProcessorTimer<
+  Payload,
+  ProcessorReturn,
+  C extends string = never,
+>(
+  options: ProcessorTimerOptions<Payload, ProcessorReturn, C>,
+): Processor<Payload, ProcessorReturn, C> {
+  const { time, processor, onTimeout } = options
+  const clock = options.clock ?? Date.now
+
+  if (time !== Infinity) {
+    assertTime(time)
+  }
+
+  return async function timedProcessor(payload, { handle, retire_signal }) {
+    if (time === Infinity) {
+      return processor(payload, { handle, retire_signal })
+    }
+
+    const timer = Timer(clock, () => {
+      onTimeout?.(handle)
+    })
+    timer.set(time)
+
+    const cancel = () => timer.cancel()
+    // 任务已被 retire（例如 waiting 阶段超时或主动退休）时，不再重复触发 onTimeout。
+    const cancelReceive = retire_signal.receive(cancel)
+
+    try {
+      return await processor(payload, { handle, retire_signal })
+    } finally {
+      cancelReceive()
+      cancel()
+    }
+  }
+}
+
+export type SendTimerOptions<C extends string> = Readonly<{
+  /** 从 `send` 开始算起的超时时间；`Infinity` 表示不超时。 */
+  time: number
+  /** 超时 retire 时使用的 cause；通常传 `'timeout'`，需要 Conveyor 的 cause 泛型包含它。 */
+  cause: RetireCauseOf<C>
   /** 自定义时间源，默认 `Date.now`。 */
   clock?: () => number
 }>
 
 /**
- * 给已发出的任务挂一个超时：`ms` 毫秒后对它调用
- * `retireOne(handle, { cause: 'timeout' })`。
+ * `send` + 超时的组合：发送任务并立即开始计时，超时后对任务调用
+ * `retireOne(handle, { cause })`；任务结算后自动取消计时。
  *
- * - 任务在超时前结算时自动取消 Timer；
- * - `ms` 为 `Infinity` 表示不设置超时；
- * - `ms` 不是安全整数或为负数时同步抛错（与 `Timer.set` 一致）。
+ * 返回值与 `con.send` 相同，可以直接 `await sent.getResult()`。
  *
- * 超时可能落在 waiting 或 processing 阶段，结果场景分别是
- * `retired/in_waiting` / `retired/in_processing`，可用 {@link isTimeoutResult} 判断。
+ * ```ts
+ * const task = SendTimer(con, payload, { time: 1000, cause: 'timeout' })
+ * const result = await task.getResult()
+ * ```
  */
-export function retireAfterTimeout<
+export function SendTimer<
   Payload,
   ProcessorReturn,
-  Extra extends string = never,
+  C extends string,
 >(
-  con: ConveyorInstance<Payload, ProcessorReturn, typeof TIMEOUT_RETIRE_CAUSE | Extra>,
-  sent: SentTask<ConveyorSendResult<ProcessorReturn, typeof TIMEOUT_RETIRE_CAUSE | Extra>>,
-  ms: number,
-  options: RetireAfterTimeoutOptions = {},
-): TimeoutRetire {
+  con: ConveyorInstance<Payload, ProcessorReturn, C>,
+  payload: Payload,
+  options: SendTimerOptions<C>,
+): SentTask<ConveyorSendResult<ProcessorReturn, C>> {
+  const { time, cause } = options
   const clock = options.clock ?? Date.now
-  const [isTimedOut, setTimedOut] = Reference.tuple(false)
 
-  const timer = Timer(clock, () => {
-    setTimedOut(true)
-    con.retireOne(sent.handle, { cause: TIMEOUT_RETIRE_CAUSE })
-  })
-
-  // 先设置超时：非法 ms 直接同步抛出，不留下结果监听。
-  if (ms !== Infinity) {
-    timer.set(ms)
+  if (time !== Infinity) {
+    // 先校验再 send，避免参数非法时留下一个已入队的任务。
+    assertTime(time)
   }
 
-  const cancel = () => { timer.cancel() }
-  // getResult 只会 resolve；无论成功、失败、overflow 还是被 retire，都停止计时。
-  sent.getResult().then(cancel, cancel)
-
-  return Object.freeze({
-    cancel,
-    isTimedOut,
-  })
-}
-
-/**
- * `send` + {@link retireAfterTimeout} 的组合：发送任务并立即挂上超时。
- * 新代码需要超时控制时优先用它，而不是手动组合 `Timer` 与 `retireOne`。
- */
-export function sendWithTimeout<
-  Payload,
-  ProcessorReturn,
-  Extra extends string = never,
->(
-  con: ConveyorInstance<Payload, ProcessorReturn, typeof TIMEOUT_RETIRE_CAUSE | Extra>,
-  payload: Payload,
-  ms: number,
-  options: RetireAfterTimeoutOptions = {},
-): Readonly<{
-  sent: SentTask<ConveyorSendResult<ProcessorReturn, typeof TIMEOUT_RETIRE_CAUSE | Extra>>
-  timeout: TimeoutRetire
-}> {
   const sent = con.send(payload)
-  const timeout = retireAfterTimeout(con, sent, ms, options)
 
-  return Object.freeze({ sent, timeout })
+  if (time !== Infinity) {
+    const timer = Timer(clock, () => {
+      con.retireOne(sent.handle, { cause })
+    })
+    timer.set(time)
+
+    const cancel = () => timer.cancel()
+    sent.getResult().then(cancel, cancel)
+  }
+
+  return sent
 }
 
 /**
  * 判断一次结算结果是否由超时产生：场景为 `retired/in_waiting` 或
- * `retired/in_processing`，且 `cause` 为 `'timeout'`。
- *
- * 只有通过超时 helper（或显式 `retireOne(handle, { cause: 'timeout' })`）退休的任务才会命中。
+ * `retired/in_processing`，且 `cause` 为 {@link TIMEOUT_RETIRE_CAUSE}。
  */
 export function isTimeoutResult<ProcessorReturn, C extends string>(
   result: ConveyorSendResult<ProcessorReturn, C>,
