@@ -198,6 +198,6 @@ import { Memo } from 'vait/legacy'
 - 使用 `types` 字段指向 `./types/index.d.ts`；`vait/legacy` 的类型通过 `exports` 解析。构建后会为 ESM 声明补 `.js` 扩展名、为 CJS 声明生成 `.d.cts`，兼容 Node16/NodeNext 的两种模块解析。
 - 设置 `"sideEffects": false`，允许 bundler 对纯模块做 tree-shaking。
 - 构建与测试工具链从 Jest / Rollup / TypeScript 5 / ESLint 8 迁移到 Vitest / Vite / TypeScript 7 / ESLint 10。
-- `package.json` 声明 `engines.node >= 20`，构建目标为 ECMAScript 2023。
+- `package.json` 声明运行时 `engines.node >= 20`，构建目标为 ECMAScript 2023；构建和测试需要 Node.js ≥ 22.12。
 - `dist/` 与 `types/` 是构建产物，不提交到仓库；本地使用或发布前需要执行 `npm run build`。
 - 本页同时承担当前 `5.0.0` 相对 `4.3.0` 的变更记录；不单独维护根级 `CHANGELOG.md`。

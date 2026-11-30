@@ -45,7 +45,7 @@
     "docs",
     "types"
   ],
-  "repository": "git@github.com:TorzoClub/vait.git",
+  "repository": "https://github.com/TorzoClub/vait.git",
   "author": "vec <vec@torzo.club>",
   "license": "MIT",
   "engines": {

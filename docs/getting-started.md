@@ -2,7 +2,8 @@
 
 ## 环境要求
 
-- 构建和测试需要 Node.js ≥ 20（CI 使用 Node 24）。
+- 运行时：Node.js ≥ 20（对应 `package.json` 的 `engines.node`）。
+- 构建和测试：Node.js ≥ 22.12（Vite 8 / Vitest 5.1 的要求；CI 覆盖 Node 22 与 24）。
 - 运行时需要支持 Promise；打包产物面向 ECMAScript 2023+。
 - 类型检查与声明生成使用 TypeScript 7。
 - 类型声明由构建生成到 `types/index.d.ts`，仓库不提交该产物。
