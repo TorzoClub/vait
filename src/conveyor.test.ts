@@ -10,7 +10,7 @@ import {
   type SentTask,
   type TaskStatus,
   type Task,
-  type TaskID,
+  type TaskHandle,
 } from './conveyor'
 import { nextMicrotask } from './next-microtask'
 
@@ -31,30 +31,30 @@ describe('Conveyor v2', () => {
     const con = Conveyor(async (n: number) => n * 2)
     const sent = con.send(2)
 
-    expect(typeof sent.id).toBe('object')
+    expect(typeof sent.handle).toBe('object')
     expect(Object.isFrozen(sent)).toBe(true)
     expect(Object.isFrozen(con)).toBe(true)
 
     const first = sent.getResult()
     expect(sent.getResult()).toBe(first)
     expect(await first).toEqual({ scene: 'done', return_value: 4 })
-    expect(con.getTaskStatus(sent.id)).toBe('done')
+    expect(con.getTaskStatus(sent.handle)).toBe('done')
     expect(con.getBacklogs()).toEqual([])
     expect(con.getProcessing()).toEqual([])
   })
 
-  test('TaskID 是对象，描述用于字符串表示，JSON 序列化抛错', async () => {
+  test('TaskHandle 是对象，描述用于字符串表示，JSON 序列化抛错', async () => {
     const con = Conveyor(
       payload => `task ${payload}`,
       async (payload: string) => payload,
     )
     const sent = con.send('abc')
 
-    expect(typeof sent.id).toBe('object')
-    expect(String(sent.id)).toBe('Task(desc=[[task abc]])')
-    expect(Object.isFrozen(sent.id)).toBe(true)
-    expect(() => JSON.stringify(sent.id)).toThrow(ConveyorError)
-    expect(() => JSON.stringify(sent.id)).toThrow('TaskID cannot be serialized')
+    expect(typeof sent.handle).toBe('object')
+    expect(String(sent.handle)).toBe('ConveyorTask(desc=[[task abc]])')
+    expect(Object.isFrozen(sent.handle)).toBe(true)
+    expect(() => JSON.stringify(sent.handle)).toThrow(ConveyorError)
+    expect(() => JSON.stringify(sent.handle)).toThrow('TaskHandle cannot be serialized')
     expect(await sent.getResult()).toEqual({ scene: 'done', return_value: 'abc' })
   })
 
@@ -62,7 +62,7 @@ describe('Conveyor v2', () => {
     const con = Conveyor(async () => {})
     const sent = con.send('abc')
 
-    expect(String(sent.id)).toBe('Task(desc=[[N/A]])')
+    expect(String(sent.handle)).toBe('ConveyorTask(desc=[[N/A]])')
     expect(await sent.getResult()).toEqual({ scene: 'done', return_value: undefined })
   })
 
@@ -112,7 +112,7 @@ describe('Conveyor v2', () => {
     expect(con.getProcessing()).toEqual([])
   })
 
-  test('backlogs_limit 溢出返回 overflow，overflow id 不可查询', async () => {
+  test('backlogs_limit 溢出返回 overflow，overflow handle 不可查询', async () => {
     const con = Conveyor(async (n: number) => n)
     con.setCapacity(0)
     con.setBacklogsLimit(1)
@@ -122,7 +122,7 @@ describe('Conveyor v2', () => {
 
     expect(overflow.getResult()).toBe(overflow.getResult())
     expect(await overflow.getResult()).toEqual({ scene: 'overflow' })
-    expect(() => con.getTaskStatus(overflow.id)).toThrow(ConveyorError)
+    expect(() => con.getTaskStatus(overflow.handle)).toThrow(ConveyorError)
     expect(con.getBacklogs().map(task => task.payload)).toEqual([1])
     expect(con.getProcessing()).toEqual([])
 
@@ -192,16 +192,16 @@ describe('Conveyor v2', () => {
     con.setCapacity(0)
 
     const sent = con.send(1)
-    expect(con.getTaskStatus(sent.id)).toBe('waiting')
-    expect(con.retireOne(sent.id)).toEqual({ scene: 'retired' })
+    expect(con.getTaskStatus(sent.handle)).toBe('waiting')
+    expect(con.retireOne(sent.handle)).toEqual({ scene: 'retired' })
     expect(await sent.getResult()).toEqual({
       scene: 'retired/in_waiting',
       cause: 'default',
     })
-    expect(con.getTaskStatus(sent.id)).toBe('retired/in_waiting')
+    expect(con.getTaskStatus(sent.handle)).toBe('retired/in_waiting')
     expect(con.getBacklogs()).toEqual([])
     expect(calls).toBe(0)
-    expect(con.retireOne(sent.id)).toEqual({ scene: 'not_found' })
+    expect(con.retireOne(sent.handle)).toEqual({ scene: 'not_found' })
   })
 
   test('retireOne processing：释放槽位、触发 retire_signal、结果与 cause 正确', async () => {
@@ -227,9 +227,9 @@ describe('Conveyor v2', () => {
 
     const sent = con.send(1)
     await started.promise
-    expect(con.getTaskStatus(sent.id)).toBe('processing')
+    expect(con.getTaskStatus(sent.handle)).toBe('processing')
 
-    expect(con.retireOne(sent.id, { cause: 'timeout' })).toEqual({
+    expect(con.retireOne(sent.handle, { cause: 'timeout' })).toEqual({
       scene: 'in_processing',
     })
     expect(received_cause).toBe('timeout')
@@ -242,7 +242,7 @@ describe('Conveyor v2', () => {
     gate.resolve(undefined)
     await finished.promise
     expect(cause_after).toBe('timeout')
-    expect(con.getTaskStatus(sent.id)).toBe('retired/in_processing')
+    expect(con.getTaskStatus(sent.handle)).toBe('retired/in_processing')
   })
 
   test('RetireSignal.getCause 在晚订阅时仍保留 cause', async () => {
@@ -268,7 +268,7 @@ describe('Conveyor v2', () => {
 
     const sent = con.send(1)
     await started.promise
-    con.retireOne(sent.id, { cause: 'timeout' })
+    con.retireOne(sent.handle, { cause: 'timeout' })
 
     expect(await sent.getResult()).toEqual({
       scene: 'retired/in_processing',
@@ -303,7 +303,7 @@ describe('Conveyor v2', () => {
 
     const sent = con.send(1)
     await started.promise
-    con.retireOne(sent.id)
+    con.retireOne(sent.handle)
 
     expect(await sent.getResult()).toEqual({
       scene: 'retired/in_processing',
@@ -334,7 +334,7 @@ describe('Conveyor v2', () => {
 
     const sent = con.send(1)
     await started.promise
-    con.retireOne(sent.id)
+    con.retireOne(sent.handle)
     expect(await sent.getResult()).toEqual({
       scene: 'retired/in_processing',
       cause: 'default',
@@ -344,7 +344,7 @@ describe('Conveyor v2', () => {
     await finished.promise
     await nextMicrotask()
 
-    expect(con.getTaskStatus(sent.id)).toBe('retired/in_processing')
+    expect(con.getTaskStatus(sent.handle)).toBe('retired/in_processing')
   })
 
   test('retireOneIgnoreProcessing 只处理 waiting', async () => {
@@ -352,7 +352,7 @@ describe('Conveyor v2', () => {
       const con = Conveyor(async (n: number) => n)
       con.setCapacity(0)
       const sent = con.send(1)
-      expect(con.retireOneIgnoreProcessing(sent.id)).toEqual({ scene: 'retired' })
+      expect(con.retireOneIgnoreProcessing(sent.handle)).toEqual({ scene: 'retired' })
       expect(await sent.getResult()).toEqual({
         scene: 'retired/in_waiting',
         cause: 'default',
@@ -371,9 +371,9 @@ describe('Conveyor v2', () => {
       const sent = con.send(1)
       await started.promise
 
-      expect(con.retireOneIgnoreProcessing(sent.id)).toEqual({ scene: 'not_found' })
-      expect(con.getTaskStatus(sent.id)).toBe('processing')
-      expect(con.retireOne(sent.id)).toEqual({ scene: 'in_processing' })
+      expect(con.retireOneIgnoreProcessing(sent.handle)).toEqual({ scene: 'not_found' })
+      expect(con.getTaskStatus(sent.handle)).toBe('processing')
+      expect(con.retireOne(sent.handle)).toEqual({ scene: 'in_processing' })
       expect(await sent.getResult()).toEqual({
         scene: 'retired/in_processing',
         cause: 'default',
@@ -417,8 +417,8 @@ describe('Conveyor v2', () => {
     expect(con.getBacklogs()).toEqual([])
     expect(con.getProcessing()).toEqual([])
     expect(con.getState()).toBe('paused')
-    expect(con.getTaskStatus(first.id)).toBe('retired/in_processing')
-    expect(con.getTaskStatus(second.id)).toBe('retired/in_waiting')
+    expect(con.getTaskStatus(first.handle)).toBe('retired/in_processing')
+    expect(con.getTaskStatus(second.handle)).toBe('retired/in_waiting')
 
     expect(() => cleanupConveyor(con, 'shutdown')).not.toThrow()
 
@@ -461,7 +461,7 @@ describe('Conveyor v2', () => {
     const before = con.getBacklogs().map(task => task.payload)
     const current = con.getBacklogs()
     const foreign: Task<number> = {
-      id: {} as TaskID,
+      handle: {} as TaskHandle,
       payload: 99,
       status: 'waiting',
     }
@@ -492,7 +492,7 @@ describe('Conveyor v2', () => {
     con.backlogsSorting(tasks => {
       expect(con.getBacklogs().map(task => task.payload)).toEqual([1, 2])
       expect(con.getProcessing()).toEqual([])
-      expect(con.getTaskStatus(tasks[0].id)).toBe('waiting')
+      expect(con.getTaskStatus(tasks[0].handle)).toBe('waiting')
       expect(con.getState()).toBe('paused')
       return tasks
     })
@@ -501,8 +501,8 @@ describe('Conveyor v2', () => {
       () => { con.send(3) },
       () => { con.setCapacity(1) },
       () => { con.setBacklogsLimit(3) },
-      () => { con.retireOne(current[0].id) },
-      () => { con.retireOneIgnoreProcessing(current[0].id) },
+      () => { con.retireOne(current[0].handle) },
+      () => { con.retireOneIgnoreProcessing(current[0].handle) },
       () => { con.backlogsSorting(tasks => tasks) },
     ]
 
@@ -573,8 +573,8 @@ describe('Conveyor v2', () => {
       error,
     })
     expect(await second.getResult()).toEqual({ scene: 'done', return_value: 2 })
-    expect(con.getTaskStatus(first.id)).toBe('failure')
-    expect(con.getTaskStatus(second.id)).toBe('done')
+    expect(con.getTaskStatus(first.handle)).toBe('failure')
+    expect(con.getTaskStatus(second.handle)).toBe('done')
   })
 
   test('processor 同步抛错也转为 processor_failure', async () => {
@@ -588,12 +588,12 @@ describe('Conveyor v2', () => {
       scene: 'processor_failure',
       error,
     })
-    expect(con.getTaskStatus(sent.id)).toBe('failure')
+    expect(con.getTaskStatus(sent.handle)).toBe('failure')
   })
 
-  test('未知 task id 查询抛 ConveyorError', () => {
+  test('未知 task handle 查询抛 ConveyorError', () => {
     const con = Conveyor(async (n: number) => n)
-    expect(() => con.getTaskStatus({} as TaskID)).toThrow(ConveyorError)
+    expect(() => con.getTaskStatus({} as TaskHandle)).toThrow(ConveyorError)
   })
 
   test('自定义 RetireCause 的类型贯穿结果、信号与 retireOne', async () => {
@@ -618,7 +618,7 @@ describe('Conveyor v2', () => {
     con.setCapacity(0)
     const sent: SentTask<ConveyorSendResult<number, 'timeout'>> = con.send(1)
 
-    expect(con.retireOne(sent.id, { cause: 'timeout' })).toEqual({ scene: 'retired' })
+    expect(con.retireOne(sent.handle, { cause: 'timeout' })).toEqual({ scene: 'retired' })
     expect(await sent.getResult()).toEqual({
       scene: 'retired/in_waiting',
       cause: 'timeout',
@@ -630,19 +630,19 @@ describe('Conveyor v2', () => {
     expect(signal_ref).toBeTypeOf('object')
     expect(await running.getResult()).toEqual({ scene: 'done', return_value: 2 })
   })
-  test('processor 收到相同 id，初始 retire_signal 没有 cause', async () => {
-    let seen_id: TaskID | undefined
+  test('processor 收到相同 handle，初始 retire_signal 没有 cause', async () => {
+    let seen_handle: TaskHandle | undefined
     let initial_cause: string | undefined = 'unset'
 
-    const con = Conveyor(async (n: number, { id, retire_signal }) => {
-      seen_id = id
+    const con = Conveyor(async (n: number, { handle, retire_signal }) => {
+      seen_handle = handle
       initial_cause = retire_signal.getCause()
       return n
     })
     const sent = con.send(1)
     await sent.getResult()
 
-    expect(seen_id).toBe(sent.id)
+    expect(seen_handle).toBe(sent.handle)
     expect(initial_cause).toBeUndefined()
   })
 
@@ -755,11 +755,11 @@ describe('Conveyor v2', () => {
     let seen_processing: number[] | undefined
     let seen_status: TaskStatus | undefined
 
-    const con = Conveyor(async (n: number, { id, retire_signal }) => {
+    const con = Conveyor(async (n: number, { handle, retire_signal }) => {
       if (n === 1) {
         retire_signal.receive(() => {
           seen_processing = con.getProcessing().map(task => task.payload)
-          seen_status = con.getTaskStatus(id)
+          seen_status = con.getTaskStatus(handle)
         })
         started.resolve(undefined)
         await gate.promise
@@ -773,7 +773,7 @@ describe('Conveyor v2', () => {
     await started.promise
     const second = con.send(2)
 
-    expect(con.retireOne(first.id)).toEqual({ scene: 'in_processing' })
+    expect(con.retireOne(first.handle)).toEqual({ scene: 'in_processing' })
     expect(seen_processing).toEqual([])
     expect(seen_status).toBe('retired/in_processing')
     expect(con.getProcessing().map(task => task.payload)).toEqual([2])
@@ -831,7 +831,7 @@ describe('Conveyor v2', () => {
     expect(con.getState()).toBe('paused')
 
     const future = con.send(2)
-    expect(con.getTaskStatus(future.id)).toBe('waiting')
+    expect(con.getTaskStatus(future.handle)).toBe('waiting')
 
     con.setCapacity(1)
     expect(await future.getResult()).toEqual({ scene: 'done', return_value: 2 })
@@ -839,7 +839,7 @@ describe('Conveyor v2', () => {
 
   test('retireOne 对未知与终态任务返回 not_found', async () => {
     const con = Conveyor(async (n: number) => n)
-    const unknown = {} as TaskID
+    const unknown = {} as TaskHandle
 
     expect(con.retireOne(unknown)).toEqual({ scene: 'not_found' })
     expect(con.retireOneIgnoreProcessing(unknown)).toEqual({ scene: 'not_found' })
@@ -848,8 +848,8 @@ describe('Conveyor v2', () => {
     const sent = con.send(1)
     await sent.getResult()
 
-    expect(con.retireOne(sent.id)).toEqual({ scene: 'not_found' })
-    expect(con.retireOneIgnoreProcessing(sent.id)).toEqual({ scene: 'not_found' })
+    expect(con.retireOne(sent.handle)).toEqual({ scene: 'not_found' })
+    expect(con.retireOneIgnoreProcessing(sent.handle)).toEqual({ scene: 'not_found' })
   })
 
   test('backlogs_limit 只统计 waiting，processing 不占积压名额', async () => {

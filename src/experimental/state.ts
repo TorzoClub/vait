@@ -270,7 +270,7 @@ const changeCon = Conveyor(async (state: string, { retire_signal }) => {
 const mutate = StateEffect(s, (to) => {
   const sent = changeCon.send(to)
   return () => {
-    changeCon.retireOne(sent.id)
+    changeCon.retireOne(sent.handle)
   }
 })
 

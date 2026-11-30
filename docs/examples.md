@@ -25,7 +25,7 @@ const data = results.flatMap(result => (
 ))
 ```
 
-`send` 返回 `{ id, getResult() }`；结果场景包括 `done`、`overflow`、`processor_failure` 和 `retired/*`。
+`send` 返回 `{ handle, getResult() }`；结果场景包括 `done`、`overflow`、`processor_failure` 和 `retired/*`。
 
 ### 一次性调整 waiting 顺序（backlogsSorting）
 
@@ -61,7 +61,7 @@ const con = Conveyor<number, void, 'timeout'>(
 )
 
 const sent = con.send(1)
-con.retireOne(sent.id, { cause: 'timeout' })
+con.retireOne(sent.handle, { cause: 'timeout' })
 
 // 清理/暂停并退休：暂停派发并退休所有 waiting / processing
 cleanupConveyor(con, 'timeout')

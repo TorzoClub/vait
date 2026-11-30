@@ -12,7 +12,7 @@ import {
 
 - 构造时定义一次 `processor`；
 - 通过 `send(payload)` 提交同构任务；
-- 每个任务有独立 `TaskID`、状态和 `retire_signal`；
+- 每个任务有独立 `TaskHandle`、状态和 `retire_signal`；
 - 支持并发上限、积压上限、主动退休和一次性队列排序。
 
 默认 capacity 为 **1**，即串行执行。
@@ -41,7 +41,7 @@ if (result.scene === 'done') {
 
 ```ts
 type SentTask<Result> = Readonly<{
-  id: TaskID
+  handle: TaskHandle
   getResult(): Promise<Result>
 }>
 ```
@@ -54,7 +54,7 @@ type SentTask<Result> = Readonly<{
 
 ```ts
 const con = Conveyor(async (n: number) => n)
-String(con.send(1).id) // Task(desc=[[N/A]])
+String(con.send(1).handle) // ConveyorTask(desc=[[N/A]])
 ```
 
 也可以在 processor 前传入 `desc` 函数，用 payload 生成任务描述：
@@ -64,18 +64,18 @@ const con = Conveyor(
   (payload: string) => payload,
   async (payload: string) => payload,
 )
-String(con.send('abc').id) // Task(desc=[[abc]])
+String(con.send('abc').handle) // ConveyorTask(desc=[[abc]])
 ```
 
-`desc` 的返回值会原样放进 `[[...]]`；例如返回 `` `task ${payload}` `` 时，字符串是 `Task(desc=[[task abc]])`。
+`desc` 的返回值会原样放进 `[[...]]`；例如返回 `` `task ${payload}` `` 时，字符串是 `ConveyorTask(desc=[[task abc]])`。
 
-`TaskID` 是对象而不再是 Symbol，因此可以作为旧环境的 `WeakMap` key。字符串表示用于调试；不要对它做 JSON 序列化：
+`TaskHandle` 是对象而不再是 Symbol，因此可以作为旧环境的 `WeakMap` key。字符串表示用于调试；不要对它做 JSON 序列化：
 
 ```ts
-JSON.stringify(sent.id) // 抛 ConveyorError('TaskID cannot be serialized')
+JSON.stringify(sent.handle) // 抛 ConveyorError('TaskHandle cannot be serialized')
 ```
 
-`TaskID` 是对象，不能用 `Symbol` 或其他自定义值伪造；查询和退休时应始终使用 `SentTask.id`、`Task.id` 或 processor 的 `options.id`。
+`TaskHandle` 是对象，不能用 `Symbol` 或其他自定义值伪造；查询和退休时应始终使用 `SentTask.handle`、`Task.handle` 或 processor 的 `options.handle`。
 
 ---
 
@@ -121,7 +121,7 @@ send(payload)
 进入 backlogs，等待 capacity 槽位
    │
    ▼
-processing ──► processor(payload, { id, retire_signal })
+processing ──► processor(payload, { handle, retire_signal })
    │
    ├─ resolve ──► done
    ├─ reject / throw ──► failure
@@ -135,7 +135,7 @@ processor 在 `send` 返回前就可能被同步调用；这一点与 Queue 的�
 
 ## 任务状态
 
-`getTaskStatus(id)` 返回以下状态：
+`getTaskStatus(handle)` 返回以下状态：
 
 | 状态 | 含义 |
 | --- | --- |
@@ -174,7 +174,7 @@ retired/in_processing
 要点：
 
 - **processor 失败不会让 `getResult()` reject**，而是返回 `processor_failure`；
-- overflow 的 `SentTask.id` 不会注册到任务池；对它调用 `getTaskStatus` 会抛 `ConveyorError`；
+- overflow 的 `SentTask.handle` 不会注册到任务池；对它调用 `getTaskStatus` 会抛 `ConveyorError`；
 - overflow 的 `getResult()` 是已经 resolve 的 Promise；
 - `send` 本身同步抛出的错误只来自参数/排序 guard 等同步校验，不会来自 processor。
 
@@ -182,9 +182,9 @@ retired/in_processing
 
 ## Retire
 
-### retireOne(id, { cause? })
+### retireOne(handle, { cause? })
 
-按 TaskID 退休任务：
+按 TaskHandle 退休任务：
 
 | 任务位置 | 返回值 | 结果 |
 | --- | --- | --- |
@@ -198,7 +198,7 @@ processing 任务被退休后：
 - processor 不会强制停止，后续 resolve/reject 会被忽略；
 - `retire_signal` 会被触发。
 
-### retireOneIgnoreProcessing(id, { cause? })
+### retireOneIgnoreProcessing(handle, { cause? })
 
 只退休 waiting 任务；processing 任务返回 `{ scene: 'not_found' }`，不会被中断。
 
@@ -210,7 +210,7 @@ type RetireCauseOf<C extends string> = C | 'default'
 
 - 默认 cause 是 `'default'`；
 - 可以通过 `Conveyor<Payload, Return, 'timeout' | 'outside'>` 自定义允许的 cause；
-- `retireOne(id, { cause: 'timeout' })` 的结果会携带 `cause: 'timeout'`。
+- `retireOne(handle, { cause: 'timeout' })` 的结果会携带 `cause: 'timeout'`。
 
 ### retire_signal
 
@@ -218,7 +218,7 @@ processor 的第二个参数提供：
 
 ```ts
 type ProcessorOptions<C extends string> = Readonly<{
-  id: TaskID
+  handle: TaskHandle
   retire_signal: RetireSignal<RetireCauseOf<C>>
 }>
 
@@ -327,7 +327,7 @@ sorter 执行期间：
 
 ### getTaskStatus
 
-未知 ID 抛 `ConveyorError`；overflow 的 id 也属于未知 ID。
+未知 handle 抛 `ConveyorError`；overflow 的 handle 也属于未知 handle。
 
 ---
 
@@ -349,7 +349,7 @@ sorter 执行期间：
 const sent = con.send(payload)
 
 const timer = Timer(Date.now, () => {
-  con.retireOne(sent.id)
+  con.retireOne(sent.handle)
 })
 timer.set(5_000)
 
@@ -371,7 +371,7 @@ Conveyor<Payload, ProcessorReturn, C extends string = never>(
   processor: (payload: Payload, options: ProcessorOptions<C>) => Promise<ProcessorReturn>
 ): ConveyorInstance<Payload, ProcessorReturn, C>
 
-type TaskID = Readonly<{
+type TaskHandle = Readonly<{
   toString(): string
   toJSON(): never
 }>
@@ -383,7 +383,7 @@ type TaskID = Readonly<{
 - `ConveyorInstance`
 - `ConveyorError`
 - `ConveyorSendResult`
-- `TaskID`
+- `TaskHandle`
 - `Task`
 - `SentTask`
 - `TaskStatus`
@@ -431,7 +431,7 @@ const con = Conveyor<number, void, 'outside'>(async (n, { retire_signal }) => {
 })
 
 const sent = con.send(1)
-con.retireOne(sent.id, { cause: 'outside' })
+con.retireOne(sent.handle, { cause: 'outside' })
 ```
 
 ### cleanup 后继续使用同一实例

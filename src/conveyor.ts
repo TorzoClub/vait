@@ -10,12 +10,12 @@ import { Reference } from './ref'
 import { Signal } from './signal'
 import { TaskScheduler, type TaskQueue } from './internal/task-scheduler'
 
-const TASK_ID_BRAND: unique symbol = Symbol('vait.TaskID')
+const TASK_HANDLE_BRAND: unique symbol = Symbol('vait.TaskHandle')
 
-export type TaskID = Readonly<{
+export type TaskHandle = Readonly<{
   toString(): string
   toJSON(): never
-  readonly [TASK_ID_BRAND]: true
+  readonly [TASK_HANDLE_BRAND]: true
 }>
 
 export type RetireCauseOf<C extends string> = C | 'default'
@@ -48,13 +48,13 @@ export type ConveyorSendResult<ProcessorReturn, C extends string> =
   | Readonly<{ scene: 'retired/in_processing', cause: RetireCauseOf<C> }>
 
 export type Task<Payload> = Readonly<{
-  id: TaskID
+  handle: TaskHandle
   payload: Payload
   status: TaskStatus
 }>
 
 export type SentTask<Result> = Readonly<{
-  id: TaskID
+  handle: TaskHandle
   getResult(): Promise<Result>
 }>
 
@@ -63,7 +63,7 @@ export type RetireSignal<C extends string> = Signal<C> & Readonly<{
 }>
 
 export type ProcessorOptions<C extends string> = Readonly<{
-  id: TaskID
+  handle: TaskHandle
   retire_signal: RetireSignal<RetireCauseOf<C>>
 }>
 
@@ -89,11 +89,11 @@ export type ConveyorInstance<
 
   getBacklogs(): Task<Payload>[]
   getProcessing(): Task<Payload>[]
-  getTaskStatus(id: TaskID): TaskStatus
+  getTaskStatus(handle: TaskHandle): TaskStatus
 
-  retireOne(id: TaskID, opts?: { cause?: RetireCauseOf<C> }): RetireResult
+  retireOne(handle: TaskHandle, opts?: { cause?: RetireCauseOf<C> }): RetireResult
   retireOneIgnoreProcessing(
-    id: TaskID,
+    handle: TaskHandle,
     opts?: { cause?: RetireCauseOf<C> },
   ): Exclude<RetireResult, { scene: 'in_processing' }>
 
@@ -110,7 +110,7 @@ export class ConveyorError extends Error {
 const __overflow_result: Readonly<{ scene: 'overflow' }> = Object.freeze({ scene: 'overflow' })
 
 type InternalTask<Payload, ProcessorReturn, C extends string> = Readonly<{
-  id: TaskID
+  handle: TaskHandle
   payload: Payload
   status: TaskStatus
   retire_signal: RetireSignal<RetireCauseOf<C>>
@@ -123,13 +123,13 @@ type ProcessorSettlement<ProcessorReturn, C extends string> = Extract<
   { scene: 'done' | 'processor_failure' }
 >
 
-function allocTaskID(desc: string = 'N/A'): TaskID {
+function generateTaskHandle(desc: string = 'N/A'): TaskHandle {
   return Object.freeze({
-    toString: () => `Task(desc=[[${desc}]])`,
+    toString: () => `ConveyorTask(desc=[[${desc}]])`,
     toJSON: () => {
-      throw new ConveyorError('TaskID cannot be serialized')
+      throw new ConveyorError('TaskHandle cannot be serialized')
     },
-  }) as unknown as TaskID
+  }) as unknown as TaskHandle
 }
 
 function createRetireSignal<C extends string>(): {
@@ -148,7 +148,7 @@ function toView<Payload, ProcessorReturn, C extends string>(
   task: InternalTask<Payload, ProcessorReturn, C>,
 ): Task<Payload> {
   return Object.freeze({
-    id: task.id,
+    handle: task.handle,
     payload: task.payload,
     status: task.status,
   })
@@ -187,40 +187,40 @@ export function Conveyor<
     checker: CheckNonNegativeLimit('backlogs_limit'),
   })
 
-  const backlogs = Memory<TaskID[]>([])
-  const processing_slots = new Map<TaskID, () => void>()
+  const backlogs = Memory<TaskHandle[]>([])
+  const processing_slots = new Map<TaskHandle, () => void>()
   const task_pool = new WeakMap<
-    TaskID,
+    TaskHandle,
     InternalTask<Payload, ProcessorReturn, C>
   >()
 
   let is_sorting = false
 
-  function getTask(id: TaskID): InternalTask<Payload, ProcessorReturn, C> {
-    const task = task_pool.get(id)
+  function getTask(handle: TaskHandle): InternalTask<Payload, ProcessorReturn, C> {
+    const task = task_pool.get(handle)
     if (task === undefined) {
-      throw new ConveyorError(`Task not found: ${String(id)}`)
+      throw new ConveyorError(`Task not found: ${String(handle)}`)
     } else {
       return task
     }
   }
 
-  function toViews(ids: readonly TaskID[]): Task<Payload>[] {
-    return ids.map(id => toView(getTask(id)))
+  function toViews(handles: readonly TaskHandle[]): Task<Payload>[] {
+    return handles.map(handle => toView(getTask(handle)))
   }
 
   // 状态是 InternalTask 中唯一需要变化的部分；通过替换 record 实现不可变更新，
-  // backlogs / processing_slots 只保存 TaskID，不需要同步替换集合元素。
+  // backlogs / processing_slots 只保存 TaskHandle，不需要同步替换集合元素。
   function mutateTaskStatus(
-    id: TaskID,
+    handle: TaskHandle,
     status: TaskStatus,
   ): InternalTask<Payload, ProcessorReturn, C> {
-    const task = getTask(id)
+    const task = getTask(handle)
     const next: InternalTask<Payload, ProcessorReturn, C> = {
       ...task,
       status,
     }
-    task_pool.set(id, next)
+    task_pool.set(handle, next)
     return next
   }
 
@@ -242,9 +242,9 @@ export function Conveyor<
     return backlogs.get().length >= backlogs_limit.get()
   }
 
-  function takeRelease(id: TaskID): (() => void) | undefined {
-    const release = processing_slots.get(id)
-    processing_slots.delete(id)
+  function takeRelease(handle: TaskHandle): (() => void) | undefined {
+    const release = processing_slots.get(handle)
+    processing_slots.delete(handle)
     return release
   }
 
@@ -263,14 +263,14 @@ export function Conveyor<
   }
 
   function settleProcessorTask(
-    task_id: TaskID,
+    task_handle: TaskHandle,
     result: ProcessorSettlement<ProcessorReturn, C>,
   ): void {
-    const current = task_pool.get(task_id)
+    const current = task_pool.get(task_handle)
     if (current !== undefined && current.status === 'processing') {
       const status: TaskStatus = result.scene === 'done' ? 'done' : 'failure'
-      const settled_task = mutateTaskStatus(task_id, status)
-      const release = takeRelease(task_id)
+      const settled_task = mutateTaskStatus(task_handle, status)
+      const release = takeRelease(task_handle)
 
       settled_task.resolve_result(result)
       release?.()
@@ -283,7 +283,7 @@ export function Conveyor<
     try {
       promise = Promise.resolve(
         processor(task.payload, {
-          id: task.id,
+          handle: task.handle,
           retire_signal: task.retire_signal,
         }),
       )
@@ -292,33 +292,33 @@ export function Conveyor<
     }
 
     promise.then(
-      return_value => settleProcessorTask(task.id, { scene: 'done', return_value }),
-      error => settleProcessorTask(task.id, { scene: 'processor_failure', error }),
+      return_value => settleProcessorTask(task.handle, { scene: 'done', return_value }),
+      error => settleProcessorTask(task.handle, { scene: 'processor_failure', error }),
     )
   }
 
-  function startTask(task_id: TaskID, release: () => void): void {
-    const task = mutateTaskStatus(task_id, 'processing')
-    processing_slots.set(task_id, release)
+  function startTask(task_handle: TaskHandle, release: () => void): void {
+    const task = mutateTaskStatus(task_handle, 'processing')
+    processing_slots.set(task_handle, release)
     execProcessor(task)
   }
 
   // Conveyor 的排序、retire waiting 和 backlogs_limit 都要求自己持有待处理队列，
   // 因此把 backlogs 作为 scheduler 的外部队列注入；scheduler 只负责容量和 pump。
-  const queue: TaskQueue<TaskID> = {
-    push(task_id) {
-      backlogs.update([...backlogs.get(), task_id])
+  const queue: TaskQueue<TaskHandle> = {
+    push(task_handle) {
+      backlogs.update([...backlogs.get(), task_handle])
     },
     size: () => backlogs.get().length,
     take() {
-      const task_ids = backlogs.get()
-      const task_id = task_ids[0]
-      backlogs.update(task_ids.slice(1))
-      return task_id
+      const task_handles = backlogs.get()
+      const task_handle = task_handles[0]
+      backlogs.update(task_handles.slice(1))
+      return task_handle
     },
   }
 
-  const scheduler = TaskScheduler<TaskID>(D_CONVEYOR_CAPACITY, startTask, queue)
+  const scheduler = TaskScheduler<TaskHandle>(D_CONVEYOR_CAPACITY, startTask, queue)
 
   function toState(): ConveyorState {
     const is_working = processing_slots.size > 0
@@ -333,31 +333,31 @@ export function Conveyor<
   }
 
   function retireWaiting(
-    id: TaskID,
+    handle: TaskHandle,
     cause: RetireCauseOf<C>,
   ): Exclude<RetireResult, { scene: 'in_processing' }> {
-    const task = task_pool.get(id)
+    const task = task_pool.get(handle)
     if ((task === undefined) || (task.status !== 'waiting')) {
       return { scene: 'not_found' }
     } else {
-      backlogs.update(backlogs.get().filter(task_id => task_id !== id))
-      const retired_task = mutateTaskStatus(id, 'retired/in_waiting')
+      backlogs.update(backlogs.get().filter(task_handle => task_handle !== handle))
+      const retired_task = mutateTaskStatus(handle, 'retired/in_waiting')
       retired_task.resolve_result({ scene: 'retired/in_waiting', cause })
       return { scene: 'retired' }
     }
   }
 
   function retireProcessing(
-    id: TaskID,
+    handle: TaskHandle,
     cause: RetireCauseOf<C>,
   ): RetireResult {
-    const task = task_pool.get(id)
+    const task = task_pool.get(handle)
     if (task === undefined || task.status !== 'processing') {
       return { scene: 'not_found' }
     } else {
       // 先释放槽位，再触发 retire / resolve，保证中断处理器看到的是已释放状态。
-      const release = takeRelease(id)
-      const retired_task = mutateTaskStatus(id, 'retired/in_processing')
+      const release = takeRelease(handle)
+      const retired_task = mutateTaskStatus(handle, 'retired/in_processing')
       triggerRetireSignal(retired_task, cause)
       retired_task.resolve_result({ scene: 'retired/in_processing', cause })
       release?.()
@@ -366,25 +366,25 @@ export function Conveyor<
   }
 
   function resolveSorted(
-    current_ids: readonly TaskID[],
+    current_handles: readonly TaskHandle[],
     sorted_views: readonly Task<Payload>[],
-  ): TaskID[] {
-    if (sorted_views.length !== current_ids.length) {
+  ): TaskHandle[] {
+    if (sorted_views.length !== current_handles.length) {
       throw new ConveyorError(
         'backlogsSorting must return a permutation of current backlogs',
       )
     } else {
-      const by_id = new Set(current_ids)
-      const ordered: TaskID[] = []
+      const by_handle = new Set(current_handles)
+      const ordered: TaskHandle[] = []
 
       for (const view of sorted_views) {
-        if (!by_id.has(view.id)) {
+        if (!by_handle.has(view.handle)) {
           throw new ConveyorError(
             'backlogsSorting must return a permutation of current backlogs',
           )
         } else {
-          by_id.delete(view.id)
-          ordered.push(view.id)
+          by_handle.delete(view.handle)
+          ordered.push(view.handle)
         }
       }
       return ordered
@@ -397,14 +397,14 @@ export function Conveyor<
     task: InternalTask<Payload, ProcessorReturn, C>
     sent: SentTask<ConveyorSendResult<ProcessorReturn, C>>
   } {
-    const id = allocTaskID(genDesc(payload))
+    const handle = generateTaskHandle(genDesc(payload))
     const [resolve_result, , promise] = OuterPromise<
       ConveyorSendResult<ProcessorReturn, C>
     >()
     const retire_signal = createRetireSignal<RetireCauseOf<C>>()
 
     const task: InternalTask<Payload, ProcessorReturn, C> = {
-      id,
+      handle,
       payload,
       status: 'waiting',
       retire_signal: retire_signal.signal,
@@ -412,26 +412,26 @@ export function Conveyor<
       resolve_result,
     }
 
-    task_pool.set(id, task)
+    task_pool.set(handle, task)
 
     return {
       task,
       sent: Object.freeze({
-        id,
+        handle,
         getResult: () => promise,
       }),
     }
   }
 
   function overflowSentTask(payload: Payload): SentTask<ConveyorSendResult<ProcessorReturn, C>> {
-    // overflow 不会创建 record；返回的 id 只用于标识本次 SentTask。
-    const id = allocTaskID(genDesc(payload))
+    // overflow 不会创建 record；返回的 handle 只用于标识本次 SentTask。
+    const handle = generateTaskHandle(genDesc(payload))
     const promise = Promise.resolve(
       __overflow_result as ConveyorSendResult<ProcessorReturn, C>,
     )
 
     return Object.freeze({
-      id,
+      handle,
       getResult: () => promise,
     })
   }
@@ -448,7 +448,7 @@ export function Conveyor<
         return overflowSentTask(payload)
       } else {
         const { task, sent } = createTask(payload)
-        scheduler.enqueue(task.id)
+        scheduler.enqueue(task.handle)
         return sent
       }
     }),
@@ -457,34 +457,34 @@ export function Conveyor<
 
     getProcessing: () => toViews([...processing_slots.keys()]),
 
-    getTaskStatus(id) {
-      return getTask(id).status
+    getTaskStatus(handle) {
+      return getTask(handle).status
     },
 
     retireOneIgnoreProcessing: WithSorting((
-      id: TaskID,
+      handle: TaskHandle,
       opts?: { cause?: RetireCauseOf<C> },
-    ) => retireWaiting(id, opts?.cause ?? D_CONVEYOR_RETIRE_CAUSE)),
+    ) => retireWaiting(handle, opts?.cause ?? D_CONVEYOR_RETIRE_CAUSE)),
 
     retireOne: WithSorting((
-      id: TaskID,
+      handle: TaskHandle,
       opts?: { cause?: RetireCauseOf<C> },
     ): RetireResult => {
       const cause = opts?.cause ?? D_CONVEYOR_RETIRE_CAUSE
-      const result = retireWaiting(id, cause)
+      const result = retireWaiting(handle, cause)
       if (result.scene !== 'not_found') {
         return result
       } else {
-        return retireProcessing(id, cause)
+        return retireProcessing(handle, cause)
       }
     }),
 
     // 一次性排序：只改变当前 waiting 队列的顺序，不保存 sorter，也不自动
     // 重排后续 send 的任务。需要保证优先级时先 setCapacity(0) 暂停再排序。
     backlogsSorting: WithSorting((sorter: BacklogsSorter<Payload>) => {
-      const current_ids = backlogs.get()
-      if (current_ids.length !== 0) {
-        const views = toViews(current_ids)
+      const current_handles = backlogs.get()
+      if (current_handles.length !== 0) {
+        const views = toViews(current_handles)
         let sorted_views: readonly Task<Payload>[]
 
         is_sorting = true
@@ -494,9 +494,9 @@ export function Conveyor<
           is_sorting = false
         }
 
-        const ordered_ids = resolveSorted(current_ids, sorted_views)
+        const ordered_handles = resolveSorted(current_handles, sorted_views)
         // 拷贝后再写入，避免 sorter 保留返回数组并在之后修改它。
-        backlogs.update(ordered_ids.slice())
+        backlogs.update(ordered_handles.slice())
       }
     }),
   })
@@ -515,9 +515,9 @@ export function cleanupConveyor<
   con.setCapacity(0)
 
   for (const task of con.getBacklogs()) {
-    con.retireOne(task.id, { cause })
+    con.retireOne(task.handle, { cause })
   }
   for (const task of con.getProcessing()) {
-    con.retireOne(task.id, { cause })
+    con.retireOne(task.handle, { cause })
   }
 }

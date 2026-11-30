@@ -110,7 +110,7 @@ setTimeout(() => {
 
 ```ts
 const sent = con.send(payload)
-const timer = Timer(Date.now, () => con.retireOne(sent.id))
+const timer = Timer(Date.now, () => con.retireOne(sent.handle))
 timer.set(5_000)
 
 const result = await sent.getResult()

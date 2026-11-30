@@ -36,7 +36,7 @@ async function sendToChild<Payload, R>(
   const sent = child.send(payload)
 
   const cancelWatcher = Signal.once(retire_signal, () => {
-    child.retireOne(sent.id)
+    child.retireOne(sent.handle)
   })
 
   try {

@@ -11,7 +11,7 @@ import { Executor } from 'vait'
 - 同时执行数量不超过 `capacity`；
 - 返回普通 `Promise<R>`。
 
-它**不是**一个长期任务编排器：没有 TaskID、状态查询、retire、timeout 或 destroy。需要这些能力时使用 [`Conveyor`](./conveyor.md)。
+它**不是**一个长期任务编排器：没有 TaskHandle、状态查询、retire、timeout 或 destroy。需要这些能力时使用 [`Conveyor`](./conveyor.md)。
 
 ---
 
@@ -139,7 +139,7 @@ await execute(async () => {
 | 并发容量 | 支持 | 支持 |
 | FIFO 排队 | 支持 | 支持 |
 | 积压上限 / overflow | 不支持 | 支持 |
-| TaskID / 状态查询 | 不支持 | 支持 |
+| TaskHandle / 状态查询 | 不支持 | 支持 |
 | retire / retire_signal | 不支持 | 支持 |
 | backlogsSorting | 不支持 | 支持 |
 | cleanup | 不支持 | 支持 |
