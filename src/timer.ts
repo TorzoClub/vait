@@ -3,7 +3,7 @@ import { Reference } from './ref'
 export type TimerState = 'idle' | 'running' | 'canceled' | 'fired'
 
 export type Timer = Readonly<{
-  set(ms: number): void
+  reset(ms: number): void
   cancel(): void
   countdown(): number
   elapsedTime(): number
@@ -44,13 +44,16 @@ export function Timer(
       setFrozenElapsedTime(0)
       setFrozenCountdown(Infinity)
     } else if (getState() === 'running') {
-      setFrozenElapsedTime(calcElapsedTime())
-      setFrozenCountdown(calcCountdown())
+      // 只读一次 clock，保证 frozen elapsed / countdown 基于同一时刻。
+      const elapsed_time = calcElapsedTime()
+      setFrozenElapsedTime(elapsed_time)
+      setFrozenCountdown(Math.max(0, getTotalTime() - elapsed_time))
     }
   }
 
   function fire() {
     if (getState() === 'running') {
+      clearTimer()
       freeze()
       setState('fired')
       setFrozenCountdown(0)
@@ -64,15 +67,15 @@ export function Timer(
   }
 
   return {
-    set(ms: number) {
+    reset(ms: number) {
       assertTimerDuration(ms)
 
       switch (getState()) {
-        case 'canceled':
-          throw new Error('Timer has been canceled')
         case 'fired':
           throw new Error('Timer has already fired')
+        case 'canceled':
         case 'idle':
+          // canceled 也可以重新开始，从这次 reset 的时刻重新计时。
           setState('running')
           setStartTime(clock())
           setTotalTime(ms)
@@ -113,7 +116,7 @@ export function Timer(
         case 'idle':
           return Infinity
         default:
-          throw new Error(`unknown state: ${getState()}`)
+          throw new Error(`unknown timer state: ${getState()}`)
       }
     },
     elapsedTime() {
@@ -126,7 +129,7 @@ export function Timer(
         case 'idle':
           return 0
         default:
-          throw new Error(`unknown state: ${getState()}`)
+          throw new Error(`unknown timer state: ${getState()}`)
       }
     },
   }

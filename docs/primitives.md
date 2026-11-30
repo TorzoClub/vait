@@ -102,7 +102,7 @@ await nextMicrotask()
 
 ```ts
 const timer = Timer(Date.now, () => console.log('timeout'))
-timer.set(1000)
+timer.reset(1000)
 timer.countdown()
 timer.elapsedTime()
 timer.cancel()

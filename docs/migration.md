@@ -59,7 +59,7 @@ cancel()
 const timer = Timer(Date.now, () => {
   console.log('timeout')
 })
-timer.set(1000)
+timer.reset(1000)
 timer.cancel()
 ```
 
@@ -124,7 +124,7 @@ import { Memo } from 'vait/legacy'
 
 以下模块在 4.3.0 中不存在，当前可以直接使用：
 
-- **`Conveyor`**：长期任务编排，支持容量、积压上限、`SentTask.getResult()`、`getResultByHandle(handle)`、retire、`backlogsSorting` 和 `cleanupConveyor`。`conveyor-helpers` 另外提供 `ConveyorWithProcessingTimer`（processing 级超时）/ `sendWithTimer`（send 级超时），详见 [超时与清理](./conveyor-helpers.md)：`time` 使用可调整的 `ConveyorTimer`，超时回调通过 `retireThis` 自行决定是否退休。Conveyor 本身不内置 timeout。详见 [`Conveyor`](./conveyor.md)。
+- **`Conveyor`**：长期任务编排，支持容量、积压上限、`SentTask.getResult()`、`getResultByHandle(handle)`、retire、`backlogsSorting` 和 `cleanupConveyor`。`conveyor-helpers` 只提供 `cleanupConveyor`；超时使用 `Timer` + `retireOne` 手写，详见 [Conveyor 超时写法](./conveyor-about-timeout.md)。Conveyor 本身不内置 timeout。详见 [`Conveyor`](./conveyor.md)。
 - **`Executor`**：轻量并发批处理，支持 `capacity` / `setCapacity`。详见 [`Executor`](./executor.md)。
 - **`Reference`**：最小可变引用。详见 [`Reference`](./reference.md)。
 - **`Memory`**：带 checker、`onUpdated` 和重入保护的状态容器。详见 [`Memory`](./memory.md)。

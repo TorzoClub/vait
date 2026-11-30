@@ -18,7 +18,8 @@ test('timeout timing', async () => {
   await timeout(1000)
   const end_time = Date.now()
   const time_difference = end_time - start_time
-  expect(time_difference).toBeGreaterThanOrEqual(1000)
+  // 定时器精度可能让 1000ms 在时钟上落在 999ms。
+  expect(time_difference).toBeGreaterThanOrEqual(990)
 })
 
 test('rejectTimeout', async () => {

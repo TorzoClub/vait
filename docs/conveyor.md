@@ -226,7 +226,7 @@ type RetireSignal<C extends string> = Signal<C> & Readonly<{
 }>
 ```
 
-- processor 可以通过 `ConveyorWithProcessingTimer` 的 `onTimeout` 上下文获得 `retireThis`；普通 processor 使用外部 `Conveyor` 的 `retireOne`；
+- processor 可以通过外部 `Conveyor` 的 `retireOne` 退休任务；超时写法见 [Conveyor 超时写法](./conveyor-about-timeout.md)；
 - 只有 processing 任务被退休时触发；
 - waiting 任务被退休时 processor 不会启动，因此没有 signal；
 - `getCause()` 保留本次 retire 的 cause；
@@ -239,7 +239,7 @@ type RetireSignal<C extends string> = Signal<C> & Readonly<{
 
 `cleanupConveyor` 是 `destroy` 的组合替代：暂停 Conveyor，并退休所有 waiting / processing 任务。它不会强制停止 processor，也不会关闭 Conveyor 实例。
 
-完整说明见 [超时与清理：conveyor-helpers](./conveyor-helpers.md#cleanupconveyor)。
+完整说明见 [清理：conveyor-helpers](./conveyor-helpers.md#cleanupconveyor)。
 
 ---
 
@@ -341,11 +341,10 @@ const result = await con.getResultByHandle(handle)
 
 ### 与 timeout / cleanup 的关系
 
-Conveyor 本身不内置 waiting/processing timeout，也没有 `destroy` / `destroyed` 状态。超时和批量清理使用单独的 [conveyor-helpers](./conveyor-helpers.md)：
+Conveyor 本身不内置 waiting/processing timeout，也没有 `destroy` / `destroyed` 状态。超时和批量清理分开处理：
 
-- `ConveyorWithProcessingTimer`：创建带 processing 阶段超时的 Conveyor；
-- `sendWithTimer`：从 send 时开始计时，覆盖 waiting 和 processing；
-- `cleanupConveyor`：暂停并退休 waiting / processing 任务。
+- `cleanupConveyor`：暂停并退休 waiting / processing 任务；
+- timeout 不提供 helper，使用 [`Timer`](./timer.md) 与 `retireOne` 组合，示例见 [Conveyor 超时写法](./conveyor-about-timeout.md)。
 
 超时最终表现为带用户自定义 cause 的 `retired/...` 结果，不是独立的 `timeout` scene。
 
