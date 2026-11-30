@@ -63,7 +63,7 @@ const con = Conveyor<number, void, 'timeout'>(
 const sent = con.send(1)
 con.retireOne(sent.id, { cause: 'timeout' })
 
-// 关闭：暂停派发并退休所有 waiting / processing
+// 清理/暂停并退休：暂停派发并退休所有 waiting / processing
 cleanupConveyor(con, 'timeout')
 ```
 

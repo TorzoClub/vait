@@ -1,5 +1,7 @@
 # 任务队列：Queue（Legacy）
 
+> **遗留模块警告**：这是遗留模块，不会更新，并且存在瑕疵，不应该使用。仅保留给已有代码参考。
+
 > **Legacy 模块**：`Queue` 的源码位于 `src/legacy/queue.ts`，仍从包入口导出（`import { Queue } from 'vait'` 不受影响），但不再主动演进。
 > 新代码优先使用 [`Conveyor`](../conveyor.md)。`Conveyor` 与 `Queue` 是独立实现；`Conveyor` 提供容量控制、积压上限、`retire` 与带 `getResult()` 的 `SentTask`。
 

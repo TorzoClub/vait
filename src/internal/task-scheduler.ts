@@ -1,5 +1,6 @@
 import { Memory } from "../memory"
 import { Reference } from "../ref"
+import { CheckNonNegativeLimit } from "./utils"
 
 export type TaskQueue<T> = Readonly<{
   push(task: T): void
@@ -15,14 +16,6 @@ export type TaskScheduler<T> = Readonly<{
   active(): number
   isFull(): boolean
 }>
-
-function checkCapacity(n: number): void {
-  if (n < 0) {
-    throw new RangeError('capacity should >= 0')
-  } else if (n !== Infinity && !Number.isInteger(n)) {
-    throw new TypeError('capacity should be integer or Infinity')
-  }
-}
 
 function FIFOQueue<T>(): TaskQueue<T> {
   const queue: T[] = []
@@ -66,7 +59,9 @@ export function TaskScheduler<T>(
   start: (task: T, release: () => void) => void,
   queue: TaskQueue<T> = FIFOQueue<T>(),
 ): TaskScheduler<T> {
-  const capacity = Memory(init_capacity, { checker: checkCapacity })
+  const capacity = Memory(init_capacity, {
+    checker: CheckNonNegativeLimit('capacity'),
+  })
 
   const [ activeCount, setActiveCount ] = Reference.tuple(0)
   const [ isPumping, setPumping ] = Reference.tuple(false)

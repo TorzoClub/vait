@@ -239,16 +239,20 @@ describe('TaskScheduler', () => {
     const start = () => {}
 
     expect(() => TaskScheduler(-1, start)).toThrow(RangeError)
+    expect(() => TaskScheduler(-1.5, start)).toThrow(RangeError)
     expect(() => TaskScheduler(-Infinity, start)).toThrow(RangeError)
-    expect(() => TaskScheduler(1.5, start)).toThrow(TypeError)
-    expect(() => TaskScheduler(NaN, start)).toThrow(TypeError)
+    expect(() => TaskScheduler(1.5, start)).toThrow(RangeError)
+    expect(() => TaskScheduler(NaN, start)).toThrow(RangeError)
+    expect(() => TaskScheduler('1' as any, start)).toThrow(TypeError)
     expect(() => TaskScheduler(0, start)).not.toThrow()
     expect(() => TaskScheduler(Infinity, start)).not.toThrow()
 
     const scheduler = TaskScheduler(1, start)
     expect(() => scheduler.setCapacity(-1)).toThrow(RangeError)
-    expect(() => scheduler.setCapacity(1.5)).toThrow(TypeError)
-    expect(() => scheduler.setCapacity(NaN)).toThrow(TypeError)
+    expect(() => scheduler.setCapacity(-1.5)).toThrow(RangeError)
+    expect(() => scheduler.setCapacity(1.5)).toThrow(RangeError)
+    expect(() => scheduler.setCapacity(NaN)).toThrow(RangeError)
+    expect(() => scheduler.setCapacity('1' as any)).toThrow(TypeError)
     expect(() => scheduler.setCapacity(Infinity)).not.toThrow()
   })
 

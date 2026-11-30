@@ -61,8 +61,9 @@ type SentTask<Result> = Readonly<{
 
 接受**非负整数或 `Infinity`**：
 
-- 负数（如 `-1`）抛 `RangeError`；
-- 小数、`NaN`、字符串等抛 `TypeError`；
+- 负数（所有小于 0 的数，包括负小数和 `-Infinity`）抛 `RangeError`；
+- 非整数（如 `1.5`）、`NaN` 抛 `RangeError`；
+- 非 `number` 值（如字符串）抛 `TypeError`；
 - `Infinity` 表示不限制并发；
 - `0` 只暂停新的派发，不打断已经 processing 的任务。
 
@@ -303,7 +304,7 @@ sorter 执行期间：
 
 ## 错误与边界
 
-- `ConveyorError` 用于：未知任务 ID、排序合法性错误、排序期间写操作 guard。
+- `ConveyorError` 用于：`getTaskStatus` 的未知任务 ID、排序合法性错误、排序期间写操作 guard。
 - `ConveyorError` 不用于 processor 失败；processor 失败走 `processor_failure` 结果。
 - `retire_signal` handler 错误只 warn，不影响结算。
 - 终态任务再次 retire 返回 `not_found`。

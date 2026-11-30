@@ -57,8 +57,9 @@ function Executor(options?: ExecutorOptions): Executor
 
 `capacity` 接受**非负整数或 `Infinity`**：
 
-- 负数抛 `RangeError`；
-- 小数、`NaN` 等抛 `TypeError`；
+- 负数（所有小于 0 的数，包括负小数和 `-Infinity`）抛 `RangeError`；
+- 非整数（如 `1.5`）、`NaN` 抛 `RangeError`；
+- 非 `number` 值（如字符串）抛 `TypeError`；
 - `0` 表示只排队，不执行；
 - `Infinity` 表示不限制并发。
 

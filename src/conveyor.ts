@@ -1,4 +1,4 @@
-import { type Brand } from './internal/utils'
+import { type Brand, CheckNonNegativeLimit } from './internal/utils'
 import { Memory } from './memory'
 import { OuterPromise } from './outer-promise'
 import { Reference } from './ref'
@@ -116,15 +116,6 @@ function allocTaskID(): TaskID {
   return Symbol('Conveyor Task ID') as unknown as TaskID
 }
 
-function checkBacklogsLimit(n: number): void {
-  if (n !== Infinity && !Number.isInteger(n)) {
-    throw new TypeError('backlogs_limit should be integer or Infinity')
-  }
-  if (n < 0) {
-    throw new RangeError('backlogs_limit should >= 0')
-  }
-}
-
 function createRetireSignal<C extends string>(): {
   signal: RetireSignal<C>
   cause: Reference<C | undefined>
@@ -154,7 +145,9 @@ export function Conveyor<
 >(
   processor: Processor<Payload, ProcessorReturn, C>,
 ): ConveyorInstance<Payload, ProcessorReturn, C> {
-  const backlogs_limit = Memory<number>(Infinity, { checker: checkBacklogsLimit })
+  const backlogs_limit = Memory<number>(Infinity, {
+    checker: CheckNonNegativeLimit('backlogs_limit'),
+  })
 
   const backlogs = Memory<TaskID[]>([])
   const processing_slots = new Map<TaskID, () => void>()

@@ -8,6 +8,20 @@ export type Brand<T, Name extends string> = T & {
 export const removeByItem = <T>(list: T[], remove_item: T) =>
   list.filter((item) => item !== remove_item)
 
+export function CheckNonNegativeLimit(name: string): (value: unknown) => void {
+  return (value) => {
+    if (typeof value !== 'number') {
+      throw new TypeError(`${name} should be a number`)
+    }
+    if (value === Infinity) {
+      return
+    }
+    if (value < 0 || !Number.isInteger(value)) {
+      throw new RangeError(`${name} should be non-negative integer or Infinity`)
+    }
+  }
+}
+
 function removeByIndex<T>(list: T[], index: number) {
   return list.filter((_, idx) => {
     return idx !== index

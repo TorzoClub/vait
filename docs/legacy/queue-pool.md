@@ -1,5 +1,7 @@
 # 按 ID 分组：QueuePool（Legacy）
 
+> **遗留模块警告**：这是遗留模块，不会更新，并且存在瑕疵，不应该使用。仅保留给已有代码参考。
+
 > **Legacy 模块**：`QueuePool` 的源码位于 `src/legacy/queue-pool.ts`，仍从包入口导出，但不再主动演进。
 > 新代码优先使用 [`Conveyor`](../conveyor.md)。`Conveyor` 提供容量控制、积压上限与 `retire`；需要按 key 分组串行时，可以每个 key 建一个 `Conveyor` 实例。
 

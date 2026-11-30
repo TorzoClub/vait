@@ -1,5 +1,6 @@
 import {
   type Brand,
+  CheckNonNegativeLimit,
   getWeakMapItem,
   ReentrancyGuard,
   removeByItem,
@@ -207,5 +208,32 @@ describe('ReentrancyGuard', () => {
     expect(() => guard(true)).toThrow('boom')
     expect(guard(false)).toBe('ok')
     expect(calls).toBe(2)
+  })
+})
+
+describe('CheckNonNegativeLimit', () => {
+  const checkLimit = CheckNonNegativeLimit('limit')
+
+  test('接受 0、正整数与 Infinity', () => {
+    expect(() => checkLimit(0)).not.toThrow()
+    expect(() => checkLimit(1)).not.toThrow()
+    expect(() => checkLimit(Infinity)).not.toThrow()
+  })
+
+  test('负数与负小数抛 RangeError', () => {
+    expect(() => checkLimit(-1)).toThrow(RangeError)
+    expect(() => checkLimit(-1.5)).toThrow(RangeError)
+    expect(() => checkLimit(-Infinity)).toThrow(RangeError)
+  })
+
+  test('非整数与 NaN 抛 RangeError', () => {
+    expect(() => checkLimit(1.5)).toThrow(RangeError)
+    expect(() => checkLimit(NaN)).toThrow(RangeError)
+  })
+
+  test('非 number 值抛 TypeError', () => {
+    expect(() => checkLimit('1')).toThrow(TypeError)
+    expect(() => checkLimit(null)).toThrow(TypeError)
+    expect(() => checkLimit(undefined)).toThrow(TypeError)
   })
 })
