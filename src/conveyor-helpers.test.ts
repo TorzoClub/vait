@@ -5,7 +5,8 @@ import {
   type RetireResult,
 } from './conveyor'
 import {
-  ProcessorWithTimer,
+  ConveyorTimer,
+  ConveyorWithProcessingTimer,
   sendWithTimer,
 } from './conveyor-helpers'
 import { Memory } from './memory'
@@ -23,6 +24,30 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+describe('ConveyorTimer', () => {
+  test('getTime / reset / pause', () => {
+    const time = ConveyorTimer(100)
+
+    expect(time.getTime()).toBe(100)
+    time.reset(200)
+    expect(time.getTime()).toBe(200)
+    time.pause()
+    expect(time.getTime()).toBe(-1)
+  })
+
+  test('非法初始值和 reset 会抛错', () => {
+    for (const value of [0, -2, Infinity, 1.5, NaN]) {
+      expect(() => ConveyorTimer(value)).toThrow()
+    }
+
+    const time = ConveyorTimer(100)
+    for (const value of [0, -2, Infinity, 1.5, NaN]) {
+      expect(() => time.reset(value)).toThrow()
+    }
+    expect(time.getTime()).toBe(100)
+  })
+})
+
 describe('sendWithTimer', () => {
   beforeEach(() => {
     vi.useFakeTimers()
@@ -32,7 +57,7 @@ describe('sendWithTimer', () => {
     const con = Conveyor<number, number, 'timeout'>(async n => n)
     con.setCapacity(0)
 
-    const task = sendWithTimer(con, 1, { time: 1000, retire_cause: 'timeout' })
+    const task = sendWithTimer(con, 1, { time: ConveyorTimer(1000), retire_cause: 'timeout' })
     expect(con.getTaskStatus(task.handle)).toBe('waiting')
 
     await vi.advanceTimersByTimeAsync(999)
@@ -53,7 +78,7 @@ describe('sendWithTimer', () => {
     con.setBacklogsLimit(0)
 
     const task = sendWithTimer(con, 1, {
-      time: 1000,
+      time: ConveyorTimer(1000),
       retire_cause: 'timeout',
       onTimeout,
     })
@@ -66,7 +91,7 @@ describe('sendWithTimer', () => {
   test('任务先结算时自动取消计时，不会误 retire', async () => {
     const con = Conveyor<number, number, 'timeout'>(async n => n)
 
-    const task = sendWithTimer(con, 1, { time: 1000, retire_cause: 'timeout' })
+    const task = sendWithTimer(con, 1, { time: ConveyorTimer(1000), retire_cause: 'timeout' })
     expect(await task.getResult()).toEqual({ scene: 'done', return_value: 1 })
 
     await vi.advanceTimersByTimeAsync(10_000)
@@ -78,7 +103,7 @@ describe('sendWithTimer', () => {
     const con = Conveyor<number, void, 'outside'>(async () => {})
     con.setCapacity(0)
 
-    const task = sendWithTimer(con, 1, { time: 1000, onTimeout })
+    const task = sendWithTimer(con, 1, { time: ConveyorTimer(1000), onTimeout })
     con.retireOne(task.handle, { cause: 'outside' })
 
     await vi.advanceTimersByTimeAsync(10_000)
@@ -100,7 +125,7 @@ describe('sendWithTimer', () => {
     }> = []
 
     const task = sendWithTimer(con, 42, {
-      time: 100,
+      time: ConveyorTimer(100),
       retire_cause: 'timeout',
       onTimeout({ retireThis, payload, elapsed_time }) {
         contexts.push({ payload, elapsed_time, retireThis })
@@ -124,7 +149,7 @@ describe('sendWithTimer', () => {
     con.setCapacity(0)
 
     const task = sendWithTimer(con, 1, {
-      time: 100,
+      time: ConveyorTimer(100),
       retire_cause: 'timeout',
       onTimeout({ retireThis }) {
         retireThis('outside')
@@ -142,11 +167,11 @@ describe('sendWithTimer', () => {
     const con = Conveyor<number, number, 'timeout'>(async n => n)
     con.setCapacity(0)
 
-    const time = Memory(1000)
+    const time = ConveyorTimer(1000)
     const task = sendWithTimer(con, 1, { time, retire_cause: 'timeout' })
 
     await vi.advanceTimersByTimeAsync(100)
-    time.update(150) // 已过 100ms，总时长改为 150ms，还剩 50ms
+    time.reset(150) // 已过 100ms，总时长改为 150ms，还剩 50ms
 
     await vi.advanceTimersByTimeAsync(49)
     expect(con.getTaskStatus(task.handle)).toBe('waiting')
@@ -162,15 +187,15 @@ describe('sendWithTimer', () => {
     const con = Conveyor<number, number, 'timeout'>(async n => n)
     con.setCapacity(0)
 
-    const time = Memory(100)
+    const time = ConveyorTimer(100)
     const task = sendWithTimer(con, 1, { time, retire_cause: 'timeout' })
 
     await vi.advanceTimersByTimeAsync(50)
-    time.update(-1)
+    time.pause()
     await vi.advanceTimersByTimeAsync(10_000)
     expect(con.getTaskStatus(task.handle)).toBe('waiting')
 
-    time.update(20_000) // 从恢复时刻重新开始计时
+    time.reset(20_000) // 从恢复时刻重新开始计时
     await vi.advanceTimersByTimeAsync(19_999)
     expect(con.getTaskStatus(task.handle)).toBe('waiting')
 
@@ -182,7 +207,7 @@ describe('sendWithTimer', () => {
     const con = Conveyor<number, number, 'timeout'>(async n => n)
     con.setCapacity(0)
 
-    const task = sendWithTimer(con, 1, { time: -1, retire_cause: 'timeout' })
+    const task = sendWithTimer(con, 1, { time: ConveyorTimer(-1), retire_cause: 'timeout' })
     await vi.advanceTimersByTimeAsync(10_000)
     expect(con.getTaskStatus(task.handle)).toBe('waiting')
 
@@ -190,18 +215,15 @@ describe('sendWithTimer', () => {
     expect(await task.getResult()).toEqual({ scene: 'done', return_value: 1 })
   })
 
-  test('运行中把 Memory 改成非法值会 warn，但保留原有 timer', async () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  test('reset 非法值抛错，且保留原有 timer', async () => {
     const con = Conveyor<number, number, 'timeout'>(async n => n)
     con.setCapacity(0)
 
-    const time = Memory(100)
+    const time = ConveyorTimer(100)
     const task = sendWithTimer(con, 1, { time, retire_cause: 'timeout' })
 
     await vi.advanceTimersByTimeAsync(50)
-    time.update(0)
-
-    expect(warn).toHaveBeenCalledTimes(1)
+    expect(() => time.reset(0)).toThrow(RangeError)
     expect(con.getTaskStatus(task.handle)).toBe('waiting')
 
     await vi.advanceTimersByTimeAsync(50)
@@ -210,23 +232,9 @@ describe('sendWithTimer', () => {
       cause: 'timeout',
     })
   })
-
-  test('time 非法时同步抛错，且不会入队', () => {
-    const con = Conveyor<number, number, 'timeout'>(async n => n)
-
-    expect(() => sendWithTimer(con, 1, { time: 0, retire_cause: 'timeout' })).toThrow(RangeError)
-    expect(() => sendWithTimer(con, 1, { time: -2, retire_cause: 'timeout' })).toThrow(RangeError)
-    expect(() => sendWithTimer(con, 1, { time: Infinity, retire_cause: 'timeout' })).toThrow(TypeError)
-    expect(() => sendWithTimer(con, 1, { time: 1.5, retire_cause: 'timeout' })).toThrow(TypeError)
-    expect(() => sendWithTimer(con, 1, { time: NaN, retire_cause: 'timeout' })).toThrow(TypeError)
-    expect(() => sendWithTimer(con, 1, { time: Memory(-5), retire_cause: 'timeout' })).toThrow(RangeError)
-
-    expect(con.getBacklogs()).toEqual([])
-    expect(con.getState()).toBe('idle')
-  })
 })
 
-describe('ProcessorWithTimer', () => {
+describe('ConveyorWithProcessingTimer', () => {
   beforeEach(() => {
     vi.useFakeTimers()
   })
@@ -235,8 +243,8 @@ describe('ProcessorWithTimer', () => {
     const gate = deferred()
     const onTimeout = vi.fn()
 
-    const con = Conveyor<number, void, 'timeout'>(ProcessorWithTimer({
-      time: 100,
+    const con = ConveyorWithProcessingTimer<number, void, 'timeout'>({
+      time: ConveyorTimer(100),
       retire_cause: 'timeout',
       onTimeout(context) {
         onTimeout(context)
@@ -245,7 +253,7 @@ describe('ProcessorWithTimer', () => {
       async processor() {
         await gate.promise
       },
-    }))
+    })
 
     const task = con.send(1)
     expect(con.getTaskStatus(task.handle)).toBe('processing')
@@ -267,11 +275,11 @@ describe('ProcessorWithTimer', () => {
 
   test('接受 cause 类型明确的 processor', async () => {
     const processor: Processor<number, void, 'timeout'> = async () => {}
-    const con = Conveyor<number, void, 'timeout'>(ProcessorWithTimer({
-      time: 100,
+    const con = ConveyorWithProcessingTimer<number, void, 'timeout'>({
+      time: ConveyorTimer(100),
       retire_cause: 'timeout',
       processor,
-    }))
+    })
 
     expect(await con.send(1).getResult()).toEqual({
       scene: 'done',
@@ -282,13 +290,13 @@ describe('ProcessorWithTimer', () => {
   test('不传 onTimeout 时默认按 retire_cause 退休', async () => {
     const gate = deferred()
 
-    const con = Conveyor<number, void, 'timeout'>(ProcessorWithTimer({
-      time: 100,
+    const con = ConveyorWithProcessingTimer<number, void, 'timeout'>({
+      time: ConveyorTimer(100),
       retire_cause: 'timeout',
       async processor() {
         await gate.promise
       },
-    }))
+    })
 
     const task = con.send(1)
     await vi.advanceTimersByTimeAsync(100)
@@ -305,15 +313,15 @@ describe('ProcessorWithTimer', () => {
   test('onTimeout 可以不退休，让任务继续完成', async () => {
     const onTimeout = vi.fn()
 
-    const con = Conveyor<number, number, 'timeout'>(ProcessorWithTimer({
-      time: 100,
+    const con = ConveyorWithProcessingTimer<number, number, 'timeout'>({
+      time: ConveyorTimer(100),
       retire_cause: 'timeout',
       onTimeout,
       async processor(payload) {
         await new Promise(resolve => setTimeout(resolve, 300))
         return payload * 2
       },
-    }))
+    })
 
     const task = con.send(3)
     await vi.advanceTimersByTimeAsync(100)
@@ -327,13 +335,13 @@ describe('ProcessorWithTimer', () => {
   test('processor 先完成时不触发 onTimeout', async () => {
     const onTimeout = vi.fn()
 
-    const con = Conveyor<number, number, 'timeout'>(ProcessorWithTimer({
-      time: 1000,
+    const con = ConveyorWithProcessingTimer<number, number, 'timeout'>({
+      time: ConveyorTimer(1000),
       onTimeout,
       async processor(payload) {
         return payload * 2
       },
-    }))
+    })
 
     const task = con.send(2)
     expect(await task.getResult()).toEqual({ scene: 'done', return_value: 4 })
@@ -346,13 +354,13 @@ describe('ProcessorWithTimer', () => {
     const gate = deferred()
     const onTimeout = vi.fn()
 
-    const con = Conveyor<number, void, 'timeout' | 'outside'>(ProcessorWithTimer({
-      time: 1000,
+    const con = ConveyorWithProcessingTimer<number, void, 'timeout' | 'outside'>({
+      time: ConveyorTimer(1000),
       onTimeout,
       async processor() {
         await gate.promise
       },
-    }))
+    })
 
     const task = con.send(1)
     expect(con.retireOne(task.handle, { cause: 'outside' })).toEqual({ scene: 'in_processing' })
@@ -371,20 +379,20 @@ describe('ProcessorWithTimer', () => {
 
   test('time 为 Memory 时，运行中修改会按总时长重新计算', async () => {
     const gate = deferred()
-    const time = Memory(1000)
+    const time = ConveyorTimer(1000)
 
-    const con = Conveyor<number, void, 'timeout'>(ProcessorWithTimer({
+    const con = ConveyorWithProcessingTimer<number, void, 'timeout'>({
       time,
       retire_cause: 'timeout',
       async processor() {
         await gate.promise
       },
-    }))
+    })
 
     const task = con.send(1)
 
     await vi.advanceTimersByTimeAsync(100)
-    time.update(200) // 已过 100ms，总时长改为 200ms，还剩 100ms
+    time.reset(200) // 已过 100ms，总时长改为 200ms，还剩 100ms
 
     await vi.advanceTimersByTimeAsync(99)
     expect(con.getTaskStatus(task.handle)).toBe('processing')
@@ -403,38 +411,17 @@ describe('ProcessorWithTimer', () => {
   test('time 为 -1 表示不超时', async () => {
     const onTimeout = vi.fn()
 
-    const con = Conveyor<number, number, 'timeout'>(ProcessorWithTimer({
-      time: -1,
+    const con = ConveyorWithProcessingTimer<number, number, 'timeout'>({
+      time: ConveyorTimer(-1),
       onTimeout,
       async processor(payload) {
         return payload
       },
-    }))
+    })
 
     expect(await con.send(1).getResult()).toEqual({ scene: 'done', return_value: 1 })
     await vi.advanceTimersByTimeAsync(10_000)
     expect(onTimeout).not.toHaveBeenCalled()
   })
 
-  test('time 非法时在构造阶段抛错', () => {
-    const processor = async (n: number) => n
-
-    expect(() => ProcessorWithTimer({ time: 0, processor })).toThrow(RangeError)
-    expect(() => ProcessorWithTimer({ time: -2, processor })).toThrow(RangeError)
-    expect(() => ProcessorWithTimer({ time: Infinity, processor })).toThrow(TypeError)
-    expect(() => ProcessorWithTimer({ time: 1.5, processor })).toThrow(TypeError)
-    expect(() => ProcessorWithTimer({ time: NaN, processor })).toThrow(TypeError)
-  })
-
-  test('processor 可直接使用 retireThis 退休自己', async () => {
-    const con = Conveyor<number, void, 'timeout'>(async (_, { retireThis }) => {
-      retireThis({ cause: 'timeout' })
-    })
-
-    const task = con.send(1)
-    expect(await task.getResult()).toEqual({
-      scene: 'retired/in_processing',
-      cause: 'timeout',
-    })
-  })
 })

@@ -1,14 +1,15 @@
 import {
+  Conveyor,
   type ConveyorInstance,
   type ConveyorSendResult,
   type Processor,
   type RetireCauseOf,
-  type RetireThis,
+  type RetireResult,
   type SentTask,
   type TaskHandle,
 } from './conveyor'
 import { D_CONVEYOR_RETIRE_CAUSE } from './internal/defaults'
-import { type Memory } from './memory'
+import { Memory } from './memory'
 import { Timer } from './timer'
 
 // destroy 的组合替代：先暂停，再 retire 所有 waiting / processing 任务。
@@ -31,11 +32,28 @@ export function cleanupConveyor<
   }
 }
 
-/**
- * 超时时间：`-1` 表示不超时，正数为固定毫秒数；也可以传可实时修改的 `Memory<number>`。
- * 每次从 `-1` 恢复时都从恢复时刻重新开始计时；`0` 和 `Infinity` 不接受。
- */
-export type TimeValue = number | Memory<number>
+/** `retireThis` 的参数：可以只给 cause，也可以传 `{ cause }`。 */
+export type RetireThisOptions<C extends string> = Readonly<{
+  cause?: RetireCauseOf<C>
+}>
+
+/** 退休当前任务；由 helper 绑定到当前任务。 */
+export type RetireThis<C extends string> = (
+  opts?: RetireThisOptions<C> | RetireCauseOf<C>,
+) => RetireResult
+
+function createRetireThis<Payload, ProcessorReturn, C extends string>(
+  con: ConveyorInstance<Payload, ProcessorReturn, C>,
+  handle: TaskHandle,
+  default_cause: RetireCauseOf<C>,
+): RetireThis<C> {
+  return (opts) => {
+    const cause = typeof opts === 'string'
+      ? opts
+      : (opts?.cause ?? default_cause)
+    return con.retireOne(handle, { cause })
+  }
+}
 
 /** 超时回调收到的上下文。 */
 export type TimeoutContext<Payload, C extends string> = Readonly<{
@@ -47,10 +65,6 @@ export type TimeoutContext<Payload, C extends string> = Readonly<{
   elapsed_time: number
 }>
 
-function readTime(time: TimeValue): number {
-  return typeof time === 'number' ? time : time.get()
-}
-
 function assertTime(time: number) {
   if (!Number.isSafeInteger(time)) {
     throw new TypeError('time should be a safe integer')
@@ -59,16 +73,36 @@ function assertTime(time: number) {
   }
 }
 
+const $time_memory = Symbol('ConveyorTimer.time')
+
+export type ConveyorTimer = Readonly<{
+  readonly [$time_memory]: Memory<number>
+  getTime(): number
+  reset(ms: number): void
+  pause(): void
+}>
+
+export function ConveyorTimer(init: number): ConveyorTimer {
+  const time = Memory(init, { checker: assertTime })
+
+  return {
+    [$time_memory]: time,
+    getTime: time.get,
+    reset: time.update,
+    pause() { time.update(-1) },
+  }
+}
+
 type RunningTimeout = Readonly<{
   cancel(): void
 }>
 
 /**
- * 从调用时刻开始计时，到点调用 onFire；跟随 `Memory` 更新重新计算剩余时间。
+ * 从调用时刻开始计时，到点调用 onFire；跟随 ConveyorTimer 更新重新计算剩余时间。
  * `-1` 表示停用计时；重新启用时从启用时刻开始计时。
  */
 function startTimeout(
-  time: TimeValue,
+  time: ConveyorTimer,
   clock: () => number,
   onFire: (elapsed_time: number) => void,
 ): RunningTimeout {
@@ -99,12 +133,8 @@ function startTimeout(
     }
   }
 
-  setTime(readTime(time))
-
-  if (typeof time !== 'number') {
-    // 只订阅一次；fire / cancel 时退订，不依赖额外 fired / stopped 标志。
-    stopWatch = time.watch(new_time => { setTime(new_time) })
-  }
+  setTime(time.getTime())
+  stopWatch = time[$time_memory].watch(setTime)
 
   return {
     cancel() {
@@ -115,13 +145,13 @@ function startTimeout(
   }
 }
 
-export type ProcessorWithTimerOptions<
+export type ConveyorWithProcessingTimerOptions<
   Payload,
   ProcessorReturn,
   C extends string = any,
 > = Readonly<{
-  /** 从 processor 开始执行算起的超时时间；`-1` 表示不超时，`0` 不接受。 */
-  time: TimeValue
+  /** 从 processor 开始执行算起的超时计时器。 */
+  time: ConveyorTimer
   /** 默认 `onTimeout` 使用的 cause，默认 `'default'`。 */
   retire_cause?: RetireCauseOf<C>
   /** 超时回调；默认对当前任务执行 `retireThis({ cause: retire_cause })`。 */
@@ -133,64 +163,54 @@ export type ProcessorWithTimerOptions<
 }>
 
 /**
- * 给 processor 加上「执行超时」：processor 开始执行时启动计时，超时后调用
- * `onTimeout(context)`；processor 结束、抛错或任务被 retire 时自动取消计时。
+ * 创建一个带 processing 阶段超时的 Conveyor。
  *
- * 返回 cause 类型为 `C` 的 processor；`C` 应与目标 `Conveyor` 的 cause 泛型一致。
- * 未显式指定 `C` 时默认 `any`，方便无类型的快速使用。
- *
- * ```ts
- * const con = Conveyor<number, void, 'timeout'>(ProcessorWithTimer({
- *   time: Memory(3000),
- *   retire_cause: 'timeout',
- *   async processor(payload, { retire_signal }) { ... },
- * }))
- * ```
- *
- * 计时只覆盖 processing 阶段；需要从 `send` 开始计时（含 waiting 阶段）时使用
- * {@link sendWithTimer}。
+ * 内部创建 Conveyor 实例，因此可以为 onTimeout 绑定当前任务的 retireThis。
  */
-export function ProcessorWithTimer<
+export function ConveyorWithProcessingTimer<
   Payload,
   ProcessorReturn,
   C extends string = any,
 >(
-  options: ProcessorWithTimerOptions<Payload, ProcessorReturn, C>,
-): Processor<Payload, ProcessorReturn, C> {
-  const { time, processor } = options
+  options: ConveyorWithProcessingTimerOptions<Payload, ProcessorReturn, C>,
+): ConveyorInstance<Payload, ProcessorReturn, C> {
   const retire_cause: RetireCauseOf<C> = options.retire_cause ?? D_CONVEYOR_RETIRE_CAUSE
   const clock = options.clock ?? Date.now
-  const onTimeout = options.onTimeout ?? (({ retireThis }) => {
-    retireThis({ cause: retire_cause })
-  })
+  assertTime(options.time.getTime())
 
-  const initial_time = readTime(time)
-  assertTime(initial_time)
+  const onTimeout: (context: TimeoutContext<Payload, C>) => void =
+    options.onTimeout ?? (({ retireThis }) => {
+      retireThis({ cause: retire_cause })
+    })
 
-  const timedProcessor: Processor<Payload, ProcessorReturn, C> =
+  let con!: ConveyorInstance<Payload, ProcessorReturn, C>
+
+  const timed_processor: Processor<Payload, ProcessorReturn, C> =
     async (payload, processing_info) => {
-      const { handle, retireThis, getResultByHandle } = processing_info
-      const timeout = startTimeout(time, clock, elapsed_time => {
+      const { handle } = processing_info
+      const retireThis = createRetireThis(con, handle, retire_cause)
+      const timeout = startTimeout(options.time, clock, elapsed_time => {
         onTimeout({ retireThis, payload, elapsed_time })
       })
       const cancel = () => { timeout.cancel() }
 
       // 任务无论以 done、failure 还是 retired 结算，都通过 result 取消计时。
-      getResultByHandle(handle).then(cancel, cancel)
+      con.getResultByHandle(handle).then(cancel, cancel)
 
       try {
-        return await processor(payload, processing_info)
+        return await options.processor(payload, processing_info)
       } finally {
         timeout.cancel()
       }
     }
 
-  return timedProcessor
+  con = Conveyor(timed_processor)
+  return con
 }
 
 export type SendWithTimerOptions<Payload, C extends string> = Readonly<{
-  /** 从 `send` 开始算起的超时时间；`-1` 表示不超时，`0` 不接受。 */
-  time: TimeValue
+  /** 从 `send` 开始算起的超时计时器。 */
+  time: ConveyorTimer
   /** 默认 `onTimeout` 使用的 cause，默认 `'default'`。 */
   retire_cause?: RetireCauseOf<C>
   /** 超时回调；默认对当前任务执行 `retireThis({ cause: retire_cause })`。 */
@@ -207,7 +227,7 @@ export type SendWithTimerOptions<Payload, C extends string> = Readonly<{
  *
  * ```ts
  * const task = sendWithTimer(con, payload, {
- *   time: Memory(1000),
+ *   time: ConveyorTimer(1000),
  *   retire_cause: 'timeout',
  * })
  * ```
@@ -229,15 +249,11 @@ export function sendWithTimer<
   })
 
   // 先校验再 send，避免参数非法时留下一个已入队的任务。
-  const initial_time = readTime(time)
-  assertTime(initial_time)
+  assertTime(time.getTime())
 
   const sent = con.send(payload)
 
-  const retireThis: RetireThis<C> = (opts) => {
-    const cause = typeof opts === 'string' ? opts : (opts?.cause ?? retire_cause)
-    return con.retireOne(sent.handle, { cause })
-  }
+  const retireThis = createRetireThis(con, sent.handle, retire_cause)
 
   const timeout = startTimeout(time, clock, elapsed_time => {
     onTimeout({ retireThis, payload, elapsed_time })

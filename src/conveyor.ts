@@ -25,16 +25,6 @@ export type RetireResult =
   | { scene: 'retired' }
   | { scene: 'in_processing' }
 
-/** `retireThis` 的参数：可以只给 cause，也可以传 `{ cause }`。 */
-export type RetireThisOptions<C extends string> = Readonly<{
-  cause?: RetireCauseOf<C>
-}>
-
-/** 退役当前任务；由 Conveyor 注入给 processor，等价于对自身调用 `retireOne`。 */
-export type RetireThis<C extends string> = (
-  opts?: RetireThisOptions<C> | RetireCauseOf<C>,
-) => RetireResult
-
 export type TaskStatus =
   | 'waiting'
   | 'processing'
@@ -72,21 +62,14 @@ export type RetireSignal<C extends string> = Signal<C> & Readonly<{
   getCause(): C | undefined
 }>
 
-export type ProcessorOptions<
-  Payload,
-  C extends string,
-> = Readonly<{
+export type ProcessorOptions<C extends string> = Readonly<{
   handle: TaskHandle
   retire_signal: RetireSignal<RetireCauseOf<C>>
-  retireThis: RetireThis<C>
-  getResultByHandle(
-    handle: TaskHandle,
-  ): Promise<ConveyorSendResult<unknown, C>>
 }>
 
 export type Processor<Payload, ProcessorReturn, C extends string> = (
   payload: Payload,
-  options: ProcessorOptions<Payload, C>,
+  options: ProcessorOptions<C>,
 ) => Promise<ProcessorReturn>
 
 export type BacklogsSorter<Payload> = (
@@ -151,18 +134,6 @@ function generateTaskHandle(desc: string = 'N/A'): TaskHandle {
       throw new ConveyorError('TaskHandle cannot be serialized')
     },
   }) as unknown as TaskHandle
-}
-
-function normalizeRetireOptions<C extends string>(
-  opts?: RetireThisOptions<C> | RetireCauseOf<C>,
-): RetireThisOptions<C> {
-  if (opts === undefined) {
-    return {}
-  } else if (typeof opts === 'string') {
-    return { cause: opts }
-  } else {
-    return opts
-  }
 }
 
 function createRetireSignal<C extends string>(): {
@@ -318,8 +289,6 @@ export function Conveyor<
         processor(task.payload, {
           handle: task.handle,
           retire_signal: task.retire_signal,
-          retireThis: (opts) => retireOneBy(task.handle, normalizeRetireOptions(opts)),
-          getResultByHandle: (target_handle) => getTask(target_handle).getResult(),
         }),
       )
     } catch (error) {
@@ -402,7 +371,7 @@ export function Conveyor<
 
   function retireOneBy(
     handle: TaskHandle,
-    opts?: RetireThisOptions<C>,
+    opts?: { cause?: RetireCauseOf<C> },
   ): RetireResult {
     const cause = opts?.cause ?? D_CONVEYOR_RETIRE_CAUSE
     const result = retireWaiting(handle, cause)
@@ -518,7 +487,7 @@ export function Conveyor<
 
     retireOne: WithSorting((
       handle: TaskHandle,
-      opts?: RetireThisOptions<C>,
+      opts?: { cause?: RetireCauseOf<C> },
     ): RetireResult => retireOneBy(handle, opts)),
 
     // 一次性排序：只改变当前 waiting 队列的顺序，不保存 sorter，也不自动

@@ -633,18 +633,6 @@ describe('Conveyor v2', () => {
     expect(signal_ref).toBeTypeOf('object')
     expect(await running.getResult()).toEqual({ scene: 'done', return_value: 2 })
   })
-  test('processor 可通过 getResultByHandle 读取自身结果', async () => {
-    let seen_result: Promise<ConveyorSendResult<unknown, never>> | undefined
-    const con = Conveyor(async (n: number, { handle, getResultByHandle }) => {
-      seen_result = getResultByHandle(handle)
-      return n
-    })
-
-    const sent = con.send(1)
-    expect(seen_result).toBe(sent.getResult())
-    expect(await sent.getResult()).toEqual({ scene: 'done', return_value: 1 })
-  })
-
   test('processor 收到相同 handle，初始 retire_signal 没有 cause', async () => {
     let seen_handle: TaskHandle | undefined
     let initial_cause: string | undefined = 'unset'

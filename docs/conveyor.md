@@ -216,25 +216,17 @@ type RetireCauseOf<C extends string> = C | 'default'
 processor 的第二个参数提供：
 
 ```ts
-type ProcessorOptions<Payload, C extends string> = Readonly<{
+type ProcessorOptions<C extends string> = Readonly<{
   handle: TaskHandle
   retire_signal: RetireSignal<RetireCauseOf<C>>
-  retireThis: RetireThis<C>
-  getResultByHandle(
-    handle: TaskHandle,
-  ): Promise<ConveyorSendResult<unknown, C>>
 }>
-
-type RetireThis<C extends string> = (
-  opts?: { cause?: RetireCauseOf<C> } | RetireCauseOf<C>,
-) => RetireResult
 
 type RetireSignal<C extends string> = Signal<C> & Readonly<{
   getCause(): C | undefined
 }>
 ```
 
-- `retireThis(opts?)` 可以直接退休当前任务，等价于 `retireOne(handle, opts)`；与 `retire_signal` 配合可用于“收到中断后主动清理并结算”；
+- processor 可以通过 `ConveyorWithProcessingTimer` 的 `onTimeout` 上下文获得 `retireThis`；普通 processor 使用外部 `Conveyor` 的 `retireOne`；
 - 只有 processing 任务被退休时触发；
 - waiting 任务被退休时 processor 不会启动，因此没有 signal；
 - `getCause()` 保留本次 retire 的 cause；
@@ -335,7 +327,7 @@ const result = await con.getResultByHandle(handle)
 - 结果 Promise 在任务结算前 pending，结算后 resolve；
 - 只读，可在 `backlogsSorting` 期间调用。
 
-processor 的 `options.getResultByHandle(handle)` 也能读取当前任务结果；它的返回类型为 `unknown`，因为 `ProcessorReturn` 由 processor 返回值推断，避免反向类型循环。需要具体结果类型时，使用上层 `Conveyor` 的 `getResultByHandle`。
+
 
 ---
 
@@ -351,7 +343,7 @@ processor 的 `options.getResultByHandle(handle)` 也能读取当前任务结果
 
 Conveyor 本身不内置 waiting/processing timeout，也没有 `destroy` / `destroyed` 状态。超时和批量清理使用单独的 [conveyor-helpers](./conveyor-helpers.md)：
 
-- `ProcessorWithTimer`：从 processor 开始执行时计时；
+- `ConveyorWithProcessingTimer`：创建带 processing 阶段超时的 Conveyor；
 - `sendWithTimer`：从 send 时开始计时，覆盖 waiting 和 processing；
 - `cleanupConveyor`：暂停并退休 waiting / processing 任务。
 
@@ -364,11 +356,11 @@ Conveyor 本身不内置 waiting/processing timeout，也没有 `destroy` / `des
 ```ts
 Conveyor<Payload, ProcessorReturn, C extends string = never>(
   desc: (payload: Payload) => string,
-  processor: (payload: Payload, options: ProcessorOptions<Payload, C>) => Promise<ProcessorReturn>
+  processor: (payload: Payload, options: ProcessorOptions<C>) => Promise<ProcessorReturn>
 ): ConveyorInstance<Payload, ProcessorReturn, C>
 
 Conveyor<Payload, ProcessorReturn, C extends string = never>(
-  processor: (payload: Payload, options: ProcessorOptions<Payload, C>) => Promise<ProcessorReturn>
+  processor: (payload: Payload, options: ProcessorOptions<C>) => Promise<ProcessorReturn>
 ): ConveyorInstance<Payload, ProcessorReturn, C>
 
 type TaskHandle = Readonly<{
@@ -393,8 +385,6 @@ type TaskHandle = Readonly<{
 - `Processor`
 - `ProcessorOptions`
 - `BacklogsSorter`
-- `RetireThis`
-- `RetireThisOptions`
 
 ---
 

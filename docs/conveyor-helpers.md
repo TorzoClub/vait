@@ -3,14 +3,14 @@
 `conveyor-helpers` 是 `Conveyor` 的配套工具，不内置到 Conveyor 本身：
 
 - `cleanupConveyor`：暂停并清理所有 waiting / processing 任务；
-- `ProcessorWithTimer`：给 processor 增加执行阶段超时；
+- `ConveyorWithProcessingTimer`：创建带 processing 阶段超时的 Conveyor；
 - `sendWithTimer`：发送任务时启动超时，覆盖 waiting / processing。
 
 ```ts
 import {
   cleanupConveyor,
-  Memory,
-  ProcessorWithTimer,
+  ConveyorTimer,
+  ConveyorWithProcessingTimer,
   sendWithTimer,
 } from 'vait'
 ```
@@ -39,70 +39,77 @@ cleanupConveyor(con, cause?)
 
 ---
 
-## 超时时间：TimeValue
+## 超时计时器：ConveyorTimer
 
 ```ts
-type TimeValue = number | Memory<number>
+const time = ConveyorTimer(1000)
+
+time.getTime() // 1000
+time.reset(2000)
+time.pause() // 等价于 reset(-1)
 ```
 
-只接受两类值：
+`ConveyorTimer` 封装计时值和订阅，helper 只看这个对象，不再直接接受数字或裸 `Memory`。
 
-| 值 | 含义 |
+| 成员 | 说明 |
 | --- | --- |
-| `-1` | 禁用超时，不创建 Timer |
-| 正安全整数 | 超时毫秒数 |
+| `getTime()` | 当前时间值 |
+| `reset(ms)` | 更新计时值；支持 `-1` / 正安全整数 |
+| `pause()` | 等价于 `reset(-1)` |
 
-`0`、`Infinity`、其他负数、小数和 `NaN` 都会被拒绝。
+合法值：
 
-传 `Memory<number>` 时：
+- `-1`：停用计时；
+- 正安全整数：毫秒数。
 
-- 运行中修改为正数，会更新当前计时；
-- 改成 `-1`，取消当前 Timer；
-- 从 `-1` 改回正数，从恢复时刻重新开始计时；
-- 非法值会由 `Memory` 捕获并 `console.warn`，已有的 Timer 不会被取消。
+`0`、`Infinity`、其他负数、小数和 `NaN` 在构造或 `reset` 时抛错。
 
-`Timer` 本身仍只接受非负安全整数；helper 不会把 `-1`、`0` 或 `Infinity` 传给 Timer。
+运行中：
+
+- `reset(正数)` 更新当前 timer；
+- `pause()` 取消当前 timer；
+- 从 `-1` `reset` 为正数时，从恢复时刻重新开始计时。
 
 ---
 
-## ProcessorWithTimer
+## ConveyorWithProcessingTimer
 
 ```ts
-const con = Conveyor<number, void, 'timeout'>(
-  ProcessorWithTimer<number, void, 'timeout'>({
-    time: 1000,
-    retire_cause: 'timeout',
-    async processor(payload) {
-      // ...
-    },
-  }),
-)
+const con = ConveyorWithProcessingTimer({
+  time: ConveyorTimer(1000),
+  retire_cause: 'timeout',
+  onTimeout() {},
+  async processor(payload) {
+    // ...
+  },
+  clock: () => Date.now(),
+})
 ```
 
-从 **processor 开始执行** 时计时。processor 结束、抛错或任务结算时取消计时；外部 `retireOne` 也会通过结果取消计时。
+它内部创建并返回 `ConveyorInstance`，因此可以在 `onTimeout` 中拿到绑定当前任务的 `retireThis`，不需要 Conveyor 核心提供。
 
-`ProcessorWithTimer(options)`：
+从 **processor 开始执行** 时计时；processor 结束、抛错或任务结算时取消计时；外部 `retireOne` 也会通过结果取消计时。
+
+`ConveyorWithProcessingTimer(options)`：
 
 | 字段 | 说明 |
 | --- | --- |
-| `time` | 从 processor 开始执行算起；`-1` 不超时，正数为毫秒数；`number` 或 `Memory<number>` |
+| `time` | `ConveyorTimer`；从 processor 开始执行算起 |
 | `retire_cause` | 默认 `onTimeout` 使用的 cause，默认 `'default'` |
 | `onTimeout(context)` | 超时回调；缺省等价于 `({ retireThis }) => retireThis({ cause: retire_cause })` |
 | `processor` | 实际业务 processor，参数与返回值原样透传 |
 | `clock` | 可选，自定义时间源，默认 `Date.now` |
 
-返回的 processor 的 cause 泛型 `C` 应与目标 `Conveyor` 的 `C` 一致；不一致时 TypeScript 会拒绝。
+`processor` 的 cause 泛型 `C` 与返回的 Conveyor 一致；例如：
 
 ```ts
-const con = Conveyor<number, void, 'timeout' | 'other'>(
-  ProcessorWithTimer<number, void, 'timeout' | 'other'>({
-    time: Memory(3000),
-    retire_cause: 'timeout',
-    async processor(payload) {
-      // ...
-    },
-  }),
-)
+const con = ConveyorWithProcessingTimer<number, void, 'timeout'>({
+  time: ConveyorTimer(3000),
+  retire_cause: 'timeout',
+  async processor(payload) {
+    // ...
+  },
+})
 ```
 
 ---
@@ -111,7 +118,7 @@ const con = Conveyor<number, void, 'timeout' | 'other'>(
 
 ```ts
 const task = sendWithTimer(con, payload, {
-  time: 1000,
+  time: ConveyorTimer(1000),
   retire_cause: 'timeout',
 })
 
@@ -124,7 +131,7 @@ const result = await task.getResult()
 
 | 字段 | 说明 |
 | --- | --- |
-| `time` | 从 send 算起；`-1` 不超时，正数为毫秒数；`number` 或 `Memory<number>` |
+| `time` | `ConveyorTimer`；从 send 算起 |
 | `retire_cause` | 默认 `onTimeout` 使用的 cause，默认 `'default'` |
 | `onTimeout(context)` | 超时回调；缺省等价于 `({ retireThis }) => retireThis({ cause: retire_cause })` |
 | `clock` | 可选，自定义时间源，默认 `Date.now` |
@@ -152,6 +159,16 @@ type TimeoutContext<Payload, C extends string> = Readonly<{
 | `elapsed_time` | 从本次计时开始到触发经过的毫秒数 |
 
 `onTimeout` 可以选择不退休，例如条件判断后放过任务；此时任务照常执行。
+
+```ts
+type RetireThisOptions<C extends string> = Readonly<{
+  cause?: RetireCauseOf<C>
+}>
+
+type RetireThis<C extends string> = (
+  opts?: RetireThisOptions<C> | RetireCauseOf<C>,
+) => RetireResult
+```
 
 ---
 
@@ -186,7 +203,7 @@ helper 内部使用 [`Timer`](./timer.md) 进行有限时长计时：
 
 - `-1` 表示不创建 Timer；
 - 正数创建/更新 Timer；
-- 任何任务结果都会取消 Timer（`ProcessorWithTimer` 通过 `getResultByHandle`，`sendWithTimer` 通过 `SentTask.getResult()`）；
+- 任何任务结果都会取消 Timer（`ConveyorWithProcessingTimer` 通过 `con.getResultByHandle`，`sendWithTimer` 通过 `SentTask.getResult()`）；
 - 不会把 `Infinity` 传给 `setTimeout`。
 
 不使用时也可以手动组合 `Timer` 与 `retireOne`，但需要自行处理等待阶段、外部 retire、overflow 和 Memory 更新。
