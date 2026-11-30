@@ -40,14 +40,18 @@ export function Timer(
   }
 
   function freeze() {
-    if (getState() === 'idle') {
-      setFrozenElapsedTime(0)
-      setFrozenCountdown(Infinity)
-    } else if (getState() === 'running') {
-      // 只读一次 clock，保证 frozen elapsed / countdown 基于同一时刻。
-      const elapsed_time = calcElapsedTime()
-      setFrozenElapsedTime(elapsed_time)
-      setFrozenCountdown(Math.max(0, getTotalTime() - elapsed_time))
+    const state = getState()
+    switch (state) {
+      case 'idle':
+        setFrozenElapsedTime(0)
+        setFrozenCountdown(Infinity)
+        break
+      case 'running':
+        // 只读一次 clock，保证 frozen elapsed / countdown 基于同一时刻。
+        const elapsed_time = calcElapsedTime()
+        setFrozenElapsedTime(elapsed_time)
+        setFrozenCountdown(Math.max(0, getTotalTime() - elapsed_time))
+        break
     }
   }
 
