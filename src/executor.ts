@@ -4,38 +4,28 @@ export type ExecutorOptions = Readonly<{
   capacity?: number
 }>
 
-export type Executor = (<R>(taskFunc: () => Promise<R>) => Promise<R>) & {
+export type Executor = (<R>(asyncFunc: () => Promise<R>) => Promise<R>) & {
   setCapacity(n: number): void
 }
 
-type ExecutorTask = {
-  run(): Promise<void>
-}
+type ExecutorTaskFn = () => Promise<void>
+
+const EXECUTOR_DEFAULT_CAPACITY = 1
 
 export function Executor(options: ExecutorOptions = {}): Executor {
-  const { capacity = 1 } = options
-
-  const scheduler = TaskScheduler<ExecutorTask>(capacity, (task, release) => {
-    task.run().then(release)
-  })
-
-  function exec<R>(taskFunc: () => Promise<R>): Promise<R> {
-    return new Promise<R>((resolve, reject) => {
-      scheduler.enqueue({
-        async run() {
-          try {
-            resolve(await taskFunc())
-          } catch (error) {
-            reject(error)
-          }
-        },
+  const scheduler = TaskScheduler<ExecutorTaskFn>(
+    options.capacity ?? EXECUTOR_DEFAULT_CAPACITY,
+    (taskFn, release) => taskFn().then(release)
+  )
+  return Object.assign(
+    function exec<R>(asyncFunc: () => Promise<R>): Promise<R> {
+      return new Promise((resolve, reject) => {
+        scheduler.enqueue(async () => {
+          try { resolve(await asyncFunc()) }
+          catch (error) { reject(error) }
+        })
       })
-    })
-  }
-
-  return Object.assign(exec, {
-    setCapacity(n: number) {
-      scheduler.setCapacity(n)
     },
-  })
+    { setCapacity: scheduler.setCapacity }
+  )
 }
