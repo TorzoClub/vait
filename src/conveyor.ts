@@ -1,3 +1,8 @@
+import {
+  D_CONVEYOR_BACKLOGS_LIMIT,
+  D_CONVEYOR_CAPACITY,
+  D_CONVEYOR_RETIRE_CAUSE,
+} from './internal/defaults'
 import { type Brand, CheckNonNegativeLimit } from './internal/utils'
 import { Memory } from './memory'
 import { OuterPromise } from './outer-promise'
@@ -145,7 +150,7 @@ export function Conveyor<
 >(
   processor: Processor<Payload, ProcessorReturn, C>,
 ): ConveyorInstance<Payload, ProcessorReturn, C> {
-  const backlogs_limit = Memory<number>(Infinity, {
+  const backlogs_limit = Memory<number>(D_CONVEYOR_BACKLOGS_LIMIT, {
     checker: CheckNonNegativeLimit('backlogs_limit'),
   })
 
@@ -280,7 +285,7 @@ export function Conveyor<
     },
   }
 
-  const scheduler = TaskScheduler<TaskID>(1, startTask, queue)
+  const scheduler = TaskScheduler<TaskID>(D_CONVEYOR_CAPACITY, startTask, queue)
 
   function toState(): ConveyorState {
     const is_working = processing_slots.size > 0
@@ -426,13 +431,13 @@ export function Conveyor<
     retireOneIgnoreProcessing: WithSorting((
       id: TaskID,
       opts?: { cause?: RetireCauseOf<C> },
-    ) => retireWaiting(id, opts?.cause ?? 'default')),
+    ) => retireWaiting(id, opts?.cause ?? D_CONVEYOR_RETIRE_CAUSE)),
 
     retireOne: WithSorting((
       id: TaskID,
       opts?: { cause?: RetireCauseOf<C> },
     ): RetireResult => {
-      const cause = opts?.cause ?? 'default'
+      const cause = opts?.cause ?? D_CONVEYOR_RETIRE_CAUSE
       const result = retireWaiting(id, cause)
       if (result.scene !== 'not_found') {
         return result
@@ -472,7 +477,7 @@ export function cleanupConveyor<
   C extends string = never,
 >(
   con: ConveyorInstance<Payload, ProcessorReturn, C>,
-  cause: RetireCauseOf<C> = 'default',
+  cause: RetireCauseOf<C> = D_CONVEYOR_RETIRE_CAUSE,
 ): void {
   con.setCapacity(0)
 

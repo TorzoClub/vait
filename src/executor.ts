@@ -1,3 +1,4 @@
+import { D_EXECUTOR_CAPACITY } from './internal/defaults'
 import { TaskScheduler } from './internal/task-scheduler'
 
 export type ExecutorOptions = Readonly<{
@@ -10,11 +11,9 @@ export type Executor = (<R>(asyncFunc: () => Promise<R>) => Promise<R>) & {
 
 type ExecutorTaskFn = () => Promise<void>
 
-const EXECUTOR_DEFAULT_CAPACITY = 1
-
 export function Executor(options: ExecutorOptions = {}): Executor {
   const scheduler = TaskScheduler<ExecutorTaskFn>(
-    options.capacity ?? EXECUTOR_DEFAULT_CAPACITY,
+    options.capacity ?? D_EXECUTOR_CAPACITY,
     (taskFn, release) => taskFn().then(release)
   )
   return Object.assign(
