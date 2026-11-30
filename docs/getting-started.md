@@ -63,7 +63,7 @@ import { Executor } from './src' // 等价于 ./src/index.ts
 | `npm run runtsc` | 类型检查（`tsc --noEmit`，TypeScript 7） |
 | `npm run lint` | ESLint，当前只检查 JavaScript 文件 |
 | `npm run lint-strict` | ESLint，警告也视为错误 |
-| `npm run build:type` | 生成 `types/*.d.ts` |
+| `npm run build:type` | 生成 `types/*.d.ts`，并补齐相对导入的 `.js` 扩展名（兼容 NodeNext） |
 | `npm run build:vite` | 使用 Vite 打包 ESM（`.esm.js`）与 CJS（`.common.cjs`）产物 |
 | `npm run build` | 依次执行类型生成与打包 |
 
