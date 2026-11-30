@@ -212,6 +212,58 @@ describe('Memory', () => {
     expect(seen).toEqual([[1, 1], [1, 1]])
   })
 
+  test('watch 订阅后续更新，返回的函数可取消订阅', () => {
+    const memory = Memory(0)
+    const seen_a: number[] = []
+    const seen_b: number[] = []
+
+    const cancel_a = memory.watch(value => { seen_a.push(value) })
+    memory.watch(value => { seen_b.push(value) })
+
+    expectVoid(memory.update(1))
+    expect(seen_a).toEqual([1])
+    expect(seen_b).toEqual([1])
+
+    // watch 不会立刻回调当前值
+    expect(seen_a).toEqual([1])
+
+    cancel_a()
+    expectVoid(memory.update(2))
+    expect(seen_a).toEqual([1])
+    expect(seen_b).toEqual([1, 2])
+
+    // 重复取消无副作用
+    expect(() => cancel_a()).not.toThrow()
+  })
+
+  test('watch 的回调抛错时 console.warn，不影响其它监听器', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const original = new Error('watcher failed')
+    const memory = Memory(0)
+    const seen: number[] = []
+
+    memory.watch(() => { throw original })
+    memory.watch(value => { seen.push(value) })
+
+    expect(() => memory.update(1)).not.toThrow()
+    expect(memory.get()).toBe(1)
+    expect(seen).toEqual([1])
+    expect(warn).toHaveBeenCalledWith('Memory onUpdated callback failed:', original)
+  })
+
+  test('watch 与构造选项 onUpdated 都会收到通知', () => {
+    const from_options: number[] = []
+    const memory = Memory(0, {
+      onUpdated(value) { from_options.push(value) },
+    })
+    const from_watch: number[] = []
+    memory.watch(value => { from_watch.push(value) })
+
+    expectVoid(memory.update(1))
+    expect(from_options).toEqual([1])
+    expect(from_watch).toEqual([1])
+  })
+
   test('onUpdated 抛错时 console.warn，值已提交且外层 update 不抛错', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const original = new Error('callback failed')

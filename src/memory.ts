@@ -13,6 +13,8 @@ export type MemoryOptions<V> = Readonly<{
 export type Memory<V> = Readonly<{
   get(): V
   update(v: V): void
+  /** 订阅后续更新，返回取消订阅函数；不会立刻回调当前值。 */
+  watch(onUpdated: MemoryUpdatedCallback<V>): () => void
 }>
 
 export class MemoryReenteredError extends Error {
@@ -74,12 +76,24 @@ export function Memory<V>(
   if (opts.checker) { opts.checker(init_val) }
 
   const ref = Reference(init_val)
+  const watchers = new Set<MemoryUpdatedCallback<V>>()
+  const apply_update = MakeUpdate(ref, opts)
 
   return {
     get: ref.get,
     update: ReentrancyGuard(
       () => new MemoryReenteredError(DESC_UPDATE_REENTRY),
-      MakeUpdate(ref, opts),
+      (new_val: V) => {
+        apply_update(new_val)
+        // 快照后再通知，允许监听器在回调里取消订阅。
+        for (const watcher of [...watchers]) {
+          notifyUpdated(watcher, new_val)
+        }
+      },
     ),
+    watch(onUpdated) {
+      watchers.add(onUpdated)
+      return () => { watchers.delete(onUpdated) }
+    },
   }
 }

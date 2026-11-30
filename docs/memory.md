@@ -40,6 +40,7 @@ type MemoryOptions<V> = Readonly<{
 type Memory<V> = Readonly<{
   get(): V
   update(v: V): void
+  watch(onUpdated: MemoryUpdatedCallback<V>): () => void
 }>
 ```
 
@@ -47,11 +48,36 @@ type Memory<V> = Readonly<{
 | --- | --- |
 | `Memory(init, options?)` | 创建 Memory；构造时立即用 checker 校验初值 |
 | `get(): V` | 读取当前值 |
-| `update(v): void` | 校验通过后写入，并调用 `onUpdated` |
+| `update(v): void` | 校验通过后写入，并调用 `onUpdated` 与 `watch` 订阅者 |
+| `watch(fn): () => void` | 订阅后续更新，返回取消订阅函数；不会立刻回调当前值 |
 | `checker` | 可选；非法值通过**抛错**拒绝 |
 | `onUpdated` | 可选；写入成功后同步调用，接收新值 |
 
 `Memory` 对象是只读类型；所有写入都经过 `update`。`update` 返回 `undefined`。
+
+---
+
+## 订阅更新：watch
+
+`Memory` 支持在构造之后追加订阅，用于让其它模块跟随某个值变化（例如把超时时间做成可调整的 `Memory<number>`）：
+
+```ts
+const count = Memory(0)
+
+const cancel = count.watch(new_value => {
+  console.log('updated:', new_value)
+})
+
+count.update(1) // 打印 updated: 1
+cancel()        // 取消订阅
+
+count.update(2) // 不再打印
+```
+
+- `watch` 只订阅**之后**的更新，不会立刻回调当前值；
+- 同一个函数重复 `watch` 只会生效一次（内部按函数引用去重）；
+- 回调抛错时经 `console.warn` 报告，不影响其它监听器，也不会让 `update` 抛错；
+- 构造选项里的 `onUpdated` 与 `watch` 订阅者都会收到通知。
 
 ---
 
