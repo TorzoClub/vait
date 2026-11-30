@@ -21,12 +21,14 @@ yarn add vait
 
 ```ts
 import { timeout, Executor, Signal, Wait } from 'vait'
+import { Queue } from 'vait/legacy'
 ```
 
 ### CommonJS
 
 ```js
-const { timeout, Wait, QueuePool } = require('vait')
+const { timeout, Wait } = require('vait')
+const { QueuePool } = require('vait/legacy')
 ```
 
 ### 包入口字段
@@ -36,6 +38,9 @@ const { timeout, Wait, QueuePool } = require('vait')
 | `main` | `./dist/vait.common.js` | CommonJS 入口 |
 | `module` | `./dist/vait.esm.js` | ESM 入口 |
 | `typings` | `./types/index.d.ts` | 类型声明，构建后生成 |
+| `exports` | `"."` / `"./legacy"` | 包入口与 Legacy 子路径映射 |
+
+Legacy 模块不再从包入口导出，改用 `vait/legacy` 子路径，例如 `import { Queue } from 'vait/legacy'`。该子路径对应 `dist/vait.legacy.esm.js` / `dist/vait.legacy.common.js` 和 `types/legacy/index.d.ts`。
 
 `dist/` 与 `types/` 是构建产物，不提交到仓库；本地使用或发布前需要先执行构建。
 
@@ -57,12 +62,12 @@ import { Executor } from './src' // 等价于 ./src/index.ts
 | `npm run lint` | ESLint，当前只检查 JavaScript 文件 |
 | `npm run lint-strict` | ESLint，警告也视为错误 |
 | `npm run build:type` | 生成 `types/*.d.ts` |
-| `npm run build:vite` | 使用 Vite 打包 `dist/vait.esm.js`、`dist/vait.common.js` |
+| `npm run build:vite` | 使用 Vite 打包 `dist/vait.esm.js`、`dist/vait.common.js`、`dist/vait.legacy.esm.js`、`dist/vait.legacy.common.js` |
 | `npm run build` | 依次执行类型生成与打包 |
 
 ## 命名与设计约定
 
-1. **大写开头的是工厂函数**：`Wait()`、`Signal()`、`Reference()`、`Memory()`、`Timer()`、`Conveyor()` 返回对象或元组；`Executor` 直接返回函数。`Conveyor` 的并发配置方法是 `setCapacity(n)`。`Queue()`、`Memo()`、`Sequence`、`Concurrent` 属于 Legacy，同样按此约定。
+1. **大写开头的是工厂函数**：`Wait()`、`Signal()`、`Reference()`、`Memory()`、`Timer()`、`Conveyor()` 返回对象或元组；`Executor` 直接返回函数。`Conveyor` 的并发配置方法是 `setCapacity(n)`。`Queue()`、`Memo()`、`Sequence`、`Concurrent` 属于 Legacy，从 `vait/legacy` 导入，同样按此约定。
 2. **小写开头的是普通函数**：`timeout`、`nextMicrotask`、`runTask`、`concurrency`（Legacy）、`concurrentMap`（Legacy）。
 3. **元组返回值按位置解构**：`const [waiting, go] = Wait()`、`const [get, mutate] = Reference.tuple(0)`、`const [resolve, reject, promise] = OuterPromise()`。`Memory` 返回对象，使用 `memory.get()` / `memory.update()`。
 4. **注册监听返回取消函数**：`Signal.receive`、`Signal.once` 返回 `() => void`；`Memory` 通过构造选项 `onUpdated` 接收变更回调，不返回取消函数。Legacy `Memo.watch` / `Memo.addValidator` / `Memo.forward` 的约定保持不变。

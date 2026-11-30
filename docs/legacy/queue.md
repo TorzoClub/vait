@@ -2,13 +2,14 @@
 
 > **遗留模块警告**：这是遗留模块，不会更新，并且存在瑕疵，不应该使用。仅保留给已有代码参考。
 
-> **Legacy 模块**：`Queue` 的源码位于 `src/legacy/queue.ts`，仍从包入口导出（`import { Queue } from 'vait'` 不受影响），但不再主动演进。
+> **Legacy 模块**：`Queue` 的源码位于 `src/legacy/queue.ts`，仍从 `vait/legacy` 子路径导出，但不再主动演进。
 > 新代码优先使用 [`Conveyor`](../conveyor.md)。`Conveyor` 与 `Queue` 是独立实现；`Conveyor` 提供容量控制、积压上限、`retire` 与带 `getResult()` 的 `SentTask`。
 
 `Queue` 是一个带并发上限的任务队列：任务按入队顺序取出，可动态调整并发、监听生命周期、给任务附加 payload。
 
 ```ts
-import { Queue, QueueSignal, WithPayload, runTask, timeout } from 'vait'
+import { Queue, QueueSignal, WithPayload, runTask } from 'vait/legacy'
+import { timeout, Wait } from 'vait'
 ```
 
 ---
@@ -127,7 +128,8 @@ q.signal.ALL_DONE.receive(() => { /* 队列清空 */ })
 ### 等待队列排空
 
 ```ts
-import { Queue, QueueSignal, Signal } from 'vait'
+import { Queue, QueueSignal } from 'vait/legacy'
+import { Signal } from 'vait'
 
 const q = Queue(QueueSignal())
 q.task(async () => { /* ... */ })
@@ -149,7 +151,8 @@ await waiting
 `WILL_PROCESS` 在取出任务之前触发，此时修改 `setTasks` 即可过滤 / 追加任务：
 
 ```ts
-import { Queue, QueueSignal, WithPayload, Signal } from 'vait'
+import { Queue, QueueSignal, WithPayload } from 'vait/legacy'
+import { Signal } from 'vait'
 
 const q = WithPayload<number>(Queue(QueueSignal()))
 

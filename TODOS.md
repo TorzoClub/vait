@@ -5,7 +5,7 @@
 ## 发布工程与包元数据（P2）
 
 - [x] `package.json` 增加 `engines`：`"node": ">=20"`（与 [安装与调用方式](./docs/getting-started.md) 的环境要求保持一致）。
-- [ ] 增加 `exports` 映射：`"."` 的 `import` / `require` / `types` 分别指向 ESM、CJS、声明文件，并验证 Node ESM、Node CJS 与常见 bundler 都能解析。
+- [x] 增加 `exports` 映射：`"."` 与 `"./legacy"` 的 `import` / `require` / `types` 分别指向 ESM、CJS、声明文件；Legacy 模块改从 `vait/legacy` 导入。已用 Node CJS、Node ESM、tsc 和 Vite 构建验证。
 - [ ] 用 `types` 字段指向 `./types/index.d.ts`（或明确保留 `typings` 并说明原因），确认 TypeScript 能正确解析。
 - [ ] 增加 `"sideEffects": false`：库本身是纯函数 / 工厂，没有导入副作用。
 - [ ] 处理 git tag 与版本号不一致：最新 tag 仍为 `v2.4.0`，而 `package.json` 已是 `5.0.0`；至少补 `v5.0.0`，或补齐历史版本 tag。

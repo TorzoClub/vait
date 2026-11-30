@@ -5,7 +5,7 @@
 ## 稳定性定义
 
 - **Stable**：从包入口导出，按公开 API 维护；文档和测试覆盖当前行为。
-- **Legacy**：仍从包入口导出，行为保持，但不再主动增加能力；新代码优先使用 Stable 替代。
+- **Legacy**：仍从 `vait/legacy` 子路径导出，行为保持，但不再主动增加能力；新代码优先使用 Stable 替代。
 - **Deprecated**：不再从包入口导出，仅保留源码；不保证后续可用。
 - **Experimental**：位于 `src/experimental/`，不从入口导出，不参与 tsc、ESLint 和测试，不保证兼容。
 
@@ -28,7 +28,7 @@
 | 上下文、多命名事件 | `CreateContext` / `Event` | Deprecated |
 | 实验性原型 | `src/experimental/` | Experimental |
 
-`Executor()` 默认串行；`Executor({ capacity: n })` 用于固定并发；`setCapacity(n)` 用于动态调整。`Executor` 是独立的轻量调度器，不基于 `Conveyor`。`Sequence` / `Concurrent` / `concurrency` / `concurrentMap` 已归入 Legacy，源码与文档分别位于 `src/legacy/` 与 `docs/legacy/`；`Memo` / `WithValidating` / `ChangedSignal` 同样归入 Legacy，新代码使用 `Reference` / `Memory` / `Signal`。
+`Executor()` 默认串行；`Executor({ capacity: n })` 用于固定并发；`setCapacity(n)` 用于动态调整。`Executor` 是独立的轻量调度器，不基于 `Conveyor`。`Sequence` / `Concurrent` / `concurrency` / `concurrentMap` 已归入 Legacy，源码与文档分别位于 `src/legacy/` 与 `docs/legacy/`，统一从 `vait/legacy` 导入；`Memo` / `WithValidating` / `ChangedSignal` 同样归入 Legacy、从 `vait/legacy` 导入，新代码使用 `Reference` / `Memory` / `Signal`。
 
 ## 文档目录
 

@@ -2,13 +2,14 @@
 
 > **遗留模块警告**：这是遗留模块，不会更新，并且存在瑕疵，不应该使用。仅保留给已有代码参考。
 
-> **Legacy 模块**：`QueuePool` 的源码位于 `src/legacy/queue-pool.ts`，仍从包入口导出，但不再主动演进。
+> **Legacy 模块**：`QueuePool` 的源码位于 `src/legacy/queue-pool.ts`，仍从 `vait/legacy` 子路径导出，但不再主动演进。
 > 新代码优先使用 [`Conveyor`](../conveyor.md)。`Conveyor` 提供容量控制、积压上限与 `retire`；需要按 key 分组串行时，可以每个 key 建一个 `Conveyor` 实例。
 
 `QueuePool` 为每个 ID 维护一条独立队列：**同一 ID 的任务串行，不同 ID 的任务并行**。适合“按用户 / 资源串行，全局并行”的场景。
 
 ```ts
-import { QueuePool, Signal } from 'vait'
+import { QueuePool } from 'vait/legacy'
+import { Signal } from 'vait'
 
 const pool = QueuePool<string>()
 

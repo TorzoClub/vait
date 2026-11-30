@@ -10,10 +10,17 @@ export default defineConfig({
     minify: false,
     emptyOutDir: true,
     lib: {
-      entry: resolve(import.meta.dirname, 'src/index.ts'),
+      entry: {
+        index: resolve(import.meta.dirname, 'src/index.ts'),
+        legacy: resolve(import.meta.dirname, 'src/legacy/index.ts'),
+      },
       formats: ['es', 'cjs'],
-      fileName: (format) =>
-        format === 'es' ? 'vait.esm.js' : 'vait.common.js',
+      fileName: (format, entryName) => {
+        const suffix = format === 'es' ? 'esm' : 'common'
+        return entryName === 'index'
+          ? `vait.${suffix}.js`
+          : `vait.${entryName}.${suffix}.js`
+      },
     },
   },
   test: {

@@ -2,11 +2,12 @@
 
 > **遗留模块警告**：这是遗留模块，不会更新，并且存在瑕疵，不应该使用。仅保留给已有代码参考。
 
-> **Legacy 模块**：`concurrency` / `concurrentMap` 的源码位于 `src/legacy/`，仍从包入口导出，但不再主动演进。
+> **Legacy 模块**：`concurrency` / `concurrentMap` 的源码位于 `src/legacy/`，仍从 `vait/legacy` 子路径导出，但不再主动演进。
 > 新代码优先使用 [`Executor`](../executor.md) 或 [`Conveyor`](../conveyor.md)。
 
 ```ts
-import { concurrency, concurrentMap, timeout } from 'vait'
+import { concurrency, concurrentMap } from 'vait/legacy'
+import { timeout } from 'vait'
 ```
 
 > 示例只展示 API 用法，省略完整上下文。

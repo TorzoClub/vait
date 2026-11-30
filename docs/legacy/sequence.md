@@ -2,11 +2,12 @@
 
 > **遗留模块警告**：这是遗留模块，不会更新，并且存在瑕疵，不应该使用。仅保留给已有代码参考。
 
-> **Legacy 模块**：`Sequence` / `Concurrent` 的源码位于 `src/legacy/`，仍从包入口导出，但不再主动演进。
+> **Legacy 模块**：`Sequence` / `Concurrent` 的源码位于 `src/legacy/`，仍从 `vait/legacy` 子路径导出，但不再主动演进。
 > 新代码优先使用 [`Executor`](../executor.md)：通过 `capacity` / `setCapacity` 控制并发。
 
 ```ts
-import { Sequence, Concurrent, timeout } from 'vait'
+import { Sequence, Concurrent } from 'vait/legacy'
+import { timeout } from 'vait'
 ```
 
 ---

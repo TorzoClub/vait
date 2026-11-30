@@ -4,6 +4,18 @@
   "main": "./dist/vait.common.js",
   "module": "./dist/vait.esm.js",
   "typings": "./types/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./types/index.d.ts",
+      "import": "./dist/vait.esm.js",
+      "require": "./dist/vait.common.js"
+    },
+    "./legacy": {
+      "types": "./types/legacy/index.d.ts",
+      "import": "./dist/vait.legacy.esm.js",
+      "require": "./dist/vait.legacy.common.js"
+    }
+  },
   "scripts": {
     "test": "vitest run",
     "test-watch": "vitest",

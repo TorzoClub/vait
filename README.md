@@ -6,7 +6,7 @@
 - **Promise 与等待**：`OuterPromise`、`Wait`、`Timer`、`timeout`、`nextMicrotask`
 - **信号与状态**：`Signal`、`Reference`、`Memory`
 
-`Queue`、`QueuePool`、`Sequence`、`Concurrent`、`concurrency`、`concurrentMap` 仍从包入口导出，归为 Legacy；`Memo`、`WithValidating`、`ChangedSignal` 也归为 Legacy，新代码使用 `Reference` / `Memory` / `Signal`；`CreateContext`、`Event` 为 Deprecated，不再从入口导出。稳定性定义和完整目录见 [文档索引](./docs/README.md)。
+`Queue`、`QueuePool`、`Sequence`、`Concurrent`、`concurrency`、`concurrentMap` 归为 Legacy，改为从 `vait/legacy` 子路径导入，例如 `import { Queue } from 'vait/legacy'`；`Memo`、`WithValidating`、`ChangedSignal` 也归为 Legacy、从 `vait/legacy` 导入，新代码使用 `Reference` / `Memory` / `Signal`；`CreateContext`、`Event` 为 Deprecated，不再从入口导出。稳定性定义和完整目录见 [文档索引](./docs/README.md)。
 
 ## 安装
 

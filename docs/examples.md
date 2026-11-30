@@ -161,14 +161,15 @@ get()         // 2
 
 ## Legacy 示例
 
-以下示例使用 Legacy 模块，仅用于维护现有代码；新代码优先使用 `Conveyor` 或 `Executor`。
+以下示例使用 Legacy 模块，仅用于维护现有代码；Legacy 模块从 `vait/legacy` 导入。新代码优先使用 `Conveyor` 或 `Executor`。
 
 ### 限流并发抓取（concurrentMap）
 
 最多 5 个请求同时进行，结果顺序与输入一致。
 
 ```ts
-import { concurrentMap, timeout } from 'vait'
+import { concurrentMap } from 'vait/legacy'
+import { timeout } from 'vait'
 
 async function fetchOne(url: string) {
   await timeout(100) // 模拟网络请求
@@ -184,7 +185,8 @@ console.log(results.length) // 20
 ### 动态调整并发上限（concurrency.Valve）
 
 ```ts
-import { concurrency, timeout } from 'vait'
+import { concurrency } from 'vait/legacy'
+import { timeout } from 'vait'
 
 const valve = concurrency.Valve(2)
 
@@ -203,7 +205,8 @@ await running
 用 `Sequence` 保证本地写入顺序，用 `concurrentMap` 做远端请求限流。
 
 ```ts
-import { Sequence, concurrentMap, timeout } from 'vait'
+import { Sequence, concurrentMap } from 'vait/legacy'
+import { timeout } from 'vait'
 
 const write = Sequence()
 
@@ -229,7 +232,8 @@ for (const content of contents) {
 ### 带进度与错误上报的队列（Queue）
 
 ```ts
-import { Queue, QueueSignal, Signal } from 'vait'
+import { Queue, QueueSignal } from 'vait/legacy'
+import { Signal } from 'vait'
 
 const q = Queue(QueueSignal())
 const total = 100
@@ -257,7 +261,8 @@ console.log('完成，成功', done, '个')
 ### 同一用户串行、不同用户并行（QueuePool）
 
 ```ts
-import { QueuePool, Signal } from 'vait'
+import { QueuePool } from 'vait/legacy'
+import { Signal } from 'vait'
 
 const pool = QueuePool<string, { action: string }>()
 
@@ -275,7 +280,8 @@ await Signal.wait(pool.signal.ALL_DONE)
 ### 任务排空前动态过滤（Queue + WithPayload）
 
 ```ts
-import { Queue, QueueSignal, WithPayload, Signal } from 'vait'
+import { Queue, QueueSignal, WithPayload } from 'vait/legacy'
+import { Signal } from 'vait'
 
 const q = WithPayload<number>(Queue(QueueSignal()))
 

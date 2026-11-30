@@ -2,7 +2,7 @@
 
 > **遗留模块警告**：这是遗留模块，不会更新，并且存在瑕疵，不应该使用。仅保留给已有代码参考。
 
-`Memo` 是一个「取值 / 设值 + 校验器 + 监听器」的最小状态容器。它仍从包入口导出，保留给已有代码使用，但不再主动增加能力。
+`Memo` 是一个「取值 / 设值 + 校验器 + 监听器」的最小状态容器。它仍以 Legacy 形式从 `vait/legacy` 子路径导出，保留给已有代码使用，但不再主动增加能力。
 
 新代码应优先使用 [`Reference`](../reference.md)（只需要可变引用时）或 [`Memory`](../memory.md)（需要安全更新与变更通知时）。`Memo` 归入 Legacy 的原因：
 
@@ -14,7 +14,7 @@
 
 
 ```ts
-import { Memo, MemoError, WithValidating, ChangedSignal } from 'vait'
+import { Memo, MemoError, WithValidating, ChangedSignal } from 'vait/legacy'
 ```
 
 ---

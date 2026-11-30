@@ -98,25 +98,25 @@ await nextMicrotask()
 
 两者实现都是 `Promise.resolve()`。`nextTick` 已移至 `src/deprecated/next-tick.ts`，不再从包入口导出。详见 [基础异步原语](./primitives.md#nextmicrotask)。
 
-### 深层导入路径
+### Legacy 子路径
 
-从包入口导入的以下名称仍然可用，但源码位置发生变化，**深层导入**需要更新：
+4.3.0 中 `Queue`、`Memo` 等 Legacy 模块从包入口导出；当前它们改为从 `vait/legacy` 子路径导出，不再从包入口导出：
 
-| 4.3.0 路径 | 当前路径 |
-| --- | --- |
-| `src/queue.ts` | `src/legacy/queue.ts` |
-| `src/queue-pool.ts` | `src/legacy/queue-pool.ts` |
-| `src/sequence.ts` | `src/legacy/sequence.ts` |
-| `src/concurrent.ts` | `src/legacy/concurrent.ts` |
-| `src/concurrency.ts` | `src/legacy/concurrency.ts` |
-| `src/concurrent-map.ts` | `src/legacy/concurrent-map.ts` |
-| `src/memo.ts` | `src/legacy/memo.ts` |
-| `src/next-tick.ts` | `src/deprecated/next-tick.ts` |
-| `src/context.ts` | `src/deprecated/context.ts` |
-| `src/outter-promise.ts` | `src/outer-promise.ts` |
-| `src/utils.ts` | `src/internal/utils.ts` |
+```ts
+// 旧
+import { Queue } from 'vait'
+import { Memo } from 'vait'
 
-`Queue`、`QueuePool`、`Sequence`、`Concurrent`、`concurrency`、`concurrentMap`、`Memo` 等仍然从包入口导出，直接 `import { Queue } from 'vait'` 的代码不需要改导入路径。
+// 新
+import { Queue } from 'vait/legacy'
+import { Memo } from 'vait/legacy'
+```
+
+`vait/legacy` 覆盖所有 Legacy 导出，包括 `Queue`、`QueueSignal`、`QueueError`、`QueueWithSignal`、`QueueWithPayload`、`WithPayload`、`runTask`、`QueuePool`、`Sequence`、`Concurrent`、`concurrency`、`concurrentMap`、`Memo`、`MemoError`、`MemoGetter`、`MemoSetter`、`MemoLike`、`WithValidating`、`ChangedSignal` 和 `appendTypedFunc`。
+
+`Signal`、`Wait`、`timeout` 等 Stable API 仍从 `vait` 导入。
+
+当前 `package.json` 的 `exports` 只暴露 `.` 和 `./legacy`；如果曾直接引用 `vait/src/...` 的内部路径，需要改用 `vait` 或 `vait/legacy`。
 
 ---
 
@@ -137,7 +137,7 @@ await nextMicrotask()
 
 ### Queue / QueuePool / Sequence / Concurrent / concurrency / concurrentMap
 
-这些模块仍从包入口导出，行为保持，但源码和文档分别移入 `src/legacy/` 与 `docs/legacy/`，新代码优先使用 `Conveyor` / `Executor`：
+这些模块从 `vait/legacy` 导出，行为保持，但源码和文档分别移入 `src/legacy/` 与 `docs/legacy/`，新代码优先使用 `Conveyor` / `Executor`：
 
 - [`Queue`](./legacy/queue.md)
 - [`QueuePool`](./legacy/queue-pool.md)
@@ -146,7 +146,7 @@ await nextMicrotask()
 
 ### Memo / WithValidating / ChangedSignal
 
-`Memo` 仍从包入口导出，行为和 API 保持，但源码移到 `src/legacy/memo.ts`，文档移到 [`docs/legacy/memo.md`](./legacy/memo.md)。新代码应使用 `Reference` / `Memory` / `Signal`。
+`Memo` 从 `vait/legacy` 导出，行为和 API 保持，但源码移到 `src/legacy/memo.ts`，文档移到 [`docs/legacy/memo.md`](./legacy/memo.md)。新代码应使用 `Reference` / `Memory` / `Signal`。
 
 `ChangedSignal` 依赖 `Signal`，因此监听器错误的传播方式随 `Signal` 调整：4.3.0 通过 `triggerCareError` 抛出 `SignalError`；当前通过 `triggerWithFailfast` 抛出首个监听器的原始错误。捕获 `SignalError` 的代码需要按新行为调整。
 
@@ -193,6 +193,7 @@ await nextMicrotask()
 
 - 基准版本：提交 `fe5cac2091b38517c8c0a1b6042bd73c776f53f4` 的 `package.json` 为 `4.3.0`。
 - 当前 `package.json` 版本为 `5.0.0`，尚未正式发布；仓库中的 git tag 可能滞后，不应用 tag 判断当前开发版本。
+- `package.json` 的 `exports` 暴露 `.` 与 `./legacy`；Legacy 模块通过 `vait/legacy` 导入，不再从包入口导出。
 - 构建与测试工具链从 Jest / Rollup / TypeScript 5 / ESLint 8 迁移到 Vitest / Vite / TypeScript 7 / ESLint 10。
 - `package.json` 声明 `engines.node >= 20`，构建目标为 ECMAScript 2023。
 - `dist/` 与 `types/` 是构建产物，不提交到仓库；本地使用或发布前需要执行 `npm run build`。

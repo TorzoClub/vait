@@ -1,5 +1,4 @@
 import {
-  Memo,
   Memory,
   MemoryReenteredError,
   nextMicrotask,
@@ -11,9 +10,16 @@ import {
   type MemoryChecker,
   type TriggerResult,
 } from './index'
+import { Memo, Queue } from './legacy'
+import * as main from './index'
 
 describe('public entry', () => {
-  test('导出 Memory、Reference、Memory 错误与 Legacy Memo', () => {
+  test('Legacy 不再从主入口导出', () => {
+    expect('Queue' in main).toBe(false)
+    expect('Memo' in main).toBe(false)
+  })
+
+  test('导出稳定入口与 Legacy 入口', () => {
     const ref: Reference<number> = Reference(1)
     expect(ref.get()).toBe(1)
     ref.mutate(2)
@@ -36,6 +42,7 @@ describe('public entry', () => {
 
     expect(new MemoryReenteredError('reentered')).toBeInstanceOf(MemoryReenteredError)
     expect(Memo(0)[0]()).toBe(0)
+    expect(typeof Queue).toBe('function')
 
     const sig = Signal<number>()
     let received = 0
