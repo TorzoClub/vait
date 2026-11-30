@@ -1,26 +1,30 @@
 {
   "name": "vait",
   "version": "5.0.0",
-  "main": "./dist/vait.common.js",
+  "type": "module",
+  "main": "./dist/vait.common.cjs",
   "module": "./dist/vait.esm.js",
-  "typings": "./types/index.d.ts",
+  "types": "./types/index.d.ts",
+  "sideEffects": false,
   "exports": {
     ".": {
       "types": "./types/index.d.ts",
       "import": "./dist/vait.esm.js",
-      "require": "./dist/vait.common.js"
+      "require": "./dist/vait.common.cjs"
     },
     "./legacy": {
       "types": "./types/legacy/index.d.ts",
       "import": "./dist/vait.legacy.esm.js",
-      "require": "./dist/vait.legacy.common.js"
+      "require": "./dist/vait.legacy.common.cjs"
     }
   },
   "scripts": {
     "test": "vitest run",
     "test-watch": "vitest",
     "build:type": "rm -rf types/* && tsc -p ./tsconfig.type.json",
-    "build:vite": "vite build",
+    "build:vite:esm": "vite build --mode esm",
+    "build:vite:cjs": "vite build --mode cjs",
+    "build:vite": "npm run build:vite:esm && npm run build:vite:cjs",
     "build": "npm run build:type && npm run build:vite",
     "runtsc": "tsc --noEmit",
     "lint": "eslint .",

@@ -193,7 +193,10 @@ import { Memo } from 'vait/legacy'
 
 - 基准版本：提交 `fe5cac2091b38517c8c0a1b6042bd73c776f53f4` 的 `package.json` 为 `4.3.0`。
 - 当前 `package.json` 版本为 `5.0.0`，尚未正式发布；仓库中的 git tag 可能滞后，不应用 tag 判断当前开发版本。
+- 包改为 `"type": "module"`：ESM 是默认格式，CJS 产物使用显式 `.cjs` 扩展名。
 - `package.json` 的 `exports` 暴露 `.` 与 `./legacy`；Legacy 模块通过 `vait/legacy` 导入，不再从包入口导出。
+- 使用 `types` 字段指向 `./types/index.d.ts`，`vait/legacy` 的类型通过 `exports` 的 `types` 条件解析。
+- 设置 `"sideEffects": false`，允许 bundler 对纯模块做 tree-shaking。
 - 构建与测试工具链从 Jest / Rollup / TypeScript 5 / ESLint 8 迁移到 Vitest / Vite / TypeScript 7 / ESLint 10。
 - `package.json` 声明 `engines.node >= 20`，构建目标为 ECMAScript 2023。
 - `dist/` 与 `types/` 是构建产物，不提交到仓库；本地使用或发布前需要执行 `npm run build`。

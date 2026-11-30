@@ -33,14 +33,16 @@ const { QueuePool } = require('vait/legacy')
 
 ### 包入口字段
 
-| 字段 | 文件 | 说明 |
+| 字段 | 值 / 文件 | 说明 |
 | --- | --- | --- |
-| `main` | `./dist/vait.common.js` | CommonJS 入口 |
+| `type` | `"module"` | `.js` 默认按 ESM 解析 |
+| `main` | `./dist/vait.common.cjs` | CommonJS 入口 |
 | `module` | `./dist/vait.esm.js` | ESM 入口 |
-| `typings` | `./types/index.d.ts` | 类型声明，构建后生成 |
+| `types` | `./types/index.d.ts` | 类型声明，构建后生成 |
 | `exports` | `"."` / `"./legacy"` | 包入口与 Legacy 子路径映射 |
+| `sideEffects` | `false` | 模块无导入副作用，允许 tree-shaking |
 
-Legacy 模块不再从包入口导出，改用 `vait/legacy` 子路径，例如 `import { Queue } from 'vait/legacy'`。该子路径对应 `dist/vait.legacy.esm.js` / `dist/vait.legacy.common.js` 和 `types/legacy/index.d.ts`。
+Legacy 模块不再从包入口导出，改用 `vait/legacy` 子路径，例如 `import { Queue } from 'vait/legacy'`。该子路径对应 `dist/vait.legacy.esm.js` / `dist/vait.legacy.common.cjs` 和 `types/legacy/index.d.ts`。
 
 `dist/` 与 `types/` 是构建产物，不提交到仓库；本地使用或发布前需要先执行构建。
 
@@ -62,7 +64,7 @@ import { Executor } from './src' // 等价于 ./src/index.ts
 | `npm run lint` | ESLint，当前只检查 JavaScript 文件 |
 | `npm run lint-strict` | ESLint，警告也视为错误 |
 | `npm run build:type` | 生成 `types/*.d.ts` |
-| `npm run build:vite` | 使用 Vite 打包 `dist/vait.esm.js`、`dist/vait.common.js`、`dist/vait.legacy.esm.js`、`dist/vait.legacy.common.js` |
+| `npm run build:vite` | 使用 Vite 打包 ESM（`.esm.js`）与 CJS（`.common.cjs`）产物 |
 | `npm run build` | 依次执行类型生成与打包 |
 
 ## 命名与设计约定
