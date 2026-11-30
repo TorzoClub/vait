@@ -15,6 +15,7 @@
 | --- | --- | --- |
 | 轻量 async 批量执行（并发容量、FIFO 排队） | `Executor` | Stable |
 | 长期提交同构任务、背压、退休、结构化结果 | `Conveyor` | Stable |
+| 任务超时、外部 retire 联动、批量清理 | `ProcessorWithTimer` / `sendWithTimer` / `cleanupConveyor` | Stable |
 | 手动完成或取消 Promise | `Wait` / `OuterPromise` | Stable |
 | 延时、取消延时、可查询进度的定时器 | `timeout` / `rejectTimeout` / `Timer` | Stable |
 | 可变引用、显式订阅、带校验/回调状态 | `Signal` / `Reference` / `Memory` | Stable |
@@ -43,6 +44,7 @@
 | API Reference | [可观察状态：Memory](./memory.md) | Stable | `Memory`、初始校验、`onUpdated` 通知、错误与重入语义 |
 | Legacy | [可观察状态：Memo](./legacy/memo.md) | Legacy | `Memo`、`WithValidating`、`ChangedSignal` |
 | Guides | [任务编排：Conveyor](./conveyor.md) | Stable | capacity、backlogs_limit、SentTask、retire cause、排序、cleanup |
+| Guides | [超时与清理：conveyor-helpers](./conveyor-helpers.md) | Stable | `cleanupConveyor`、`ProcessorWithTimer`、`sendWithTimer` 与 Memory 时间 |
 | Legacy | [串行执行：Sequence 与 Concurrent](./legacy/sequence.md) | Legacy | 串行执行与固定并发上限 |
 | Legacy | [并发控制：concurrency / Valve / each / concurrentMap](./legacy/concurrency.md) | Legacy | 通用并发控制、动态并发上限、并发映射 |
 | Legacy | [任务队列：Queue](./legacy/queue.md) | Legacy | `Queue`、`QueueSignal`、`WithPayload`、`runTask` |

@@ -4,9 +4,6 @@
 import {
   Conveyor,
   ConveyorError,
-  cleanupConveyor,
-  ProcessorWithTimer,
-  sendWithTimer,
 } from 'vait'
 ```
 
@@ -248,25 +245,9 @@ type RetireSignal<C extends string> = Signal<C> & Readonly<{
 
 ## cleanupConveyor
 
-```ts
-cleanupConveyor(con, cause?)
-```
+`cleanupConveyor` 是 `destroy` 的组合替代：暂停 Conveyor，并退休所有 waiting / processing 任务。它不会强制停止 processor，也不会关闭 Conveyor 实例。
 
-实现位于 `src/conveyor-helpers.ts`，与 `ProcessorWithTimer` / `sendWithTimer` 等超时 helper 一起从包入口导出。
-
-`destroy` 的组合替代：
-
-1. `setCapacity(0)`；
-2. 快照 waiting 与 processing；
-3. 逐个 `retireOne`。
-
-注意：
-
-- 默认 cause 为 `'default'`；
-- 可重复调用；
-- 不会强制停止 processor；
-- **不会关闭 Conveyor**。之后继续 `send` 仍会进入 waiting，需要重新提高 capacity 才会执行；
-- 调用方如果需要完全丢弃实例，应在 cleanup 后移除自己的引用。
+完整说明见 [超时与清理：conveyor-helpers](./conveyor-helpers.md#cleanupconveyor)。
 
 ---
 
@@ -366,84 +347,15 @@ processor 的 `options.getResultByHandle(handle)` 也能读取当前任务结果
 - 终态任务再次 retire 返回 `not_found`。
 - 所有公开方法返回的实例/`SentTask`/`Task` 视图均为只读快照；Conveyor 实例和 `SentTask` 本身被冻结。
 
-### 与 timeout 的关系
+### 与 timeout / cleanup 的关系
 
-新 Conveyor **没有**内置 waiting/processing timeout，也没有 `destroy`、`destroyed` 状态和 processor 生命周期信号。
+Conveyor 本身不内置 waiting/processing timeout，也没有 `destroy` / `destroyed` 状态。超时和批量清理使用单独的 [conveyor-helpers](./conveyor-helpers.md)：
 
-需要超时时，用 `conveyor-helpers` 提供的两个包装组合，而不是自己拼 `Timer` + `retireOne`：
+- `ProcessorWithTimer`：从 processor 开始执行时计时；
+- `sendWithTimer`：从 send 时开始计时，覆盖 waiting 和 processing；
+- `cleanupConveyor`：暂停并退休 waiting / processing 任务。
 
-```ts
-import {
-  Conveyor,
-  Memory,
-  ProcessorWithTimer,
-  sendWithTimer,
-} from 'vait'
-
-// 1. processor 级超时：从 processor 开始执行算起
-const con = Conveyor<number, void, 'timeout' | 'other'>(
-  ProcessorWithTimer<number, void, 'timeout' | 'other'>({
-    time: Memory(3000),      // 固定数字，或可运行时修改的 Memory
-    retire_cause: 'timeout',
-    onTimeout({ retireThis, payload, elapsed_time }) {
-      if (payload >= 0) {
-        retireThis({ cause: 'timeout' })
-      }
-    },
-    async processor(payload, { retire_signal }) {
-      // ...
-    },
-  }),
-)
-
-// 2. send 级超时：从 send 开始算起，覆盖 waiting 与 processing 两个阶段
-const task = sendWithTimer(con, payload, {
-  time: Memory(1000),
-  retire_cause: 'timeout',
-})
-
-const result = await task.getResult()
-// 超时结果和普通 retire 一样，通过 scene/cause 读取；cause 由 onTimeout 决定
-```
-
-`ProcessorWithTimer(options)`：
-
-| 字段 | 说明 |
-| --- | --- |
-| `time` | 从 processor 开始执行算起的超时时间；`-1` 表示不超时，正数表示毫秒；`number` 或 `Memory<number>`；`0` / `Infinity` 不接受 |
-| `retire_cause` | 默认 `onTimeout` 使用的 cause，默认 `'default'` |
-| `onTimeout(context)` | 超时回调；缺省等价于 `({ retireThis }) => retireThis({ cause: retire_cause })` |
-| `processor` | 实际的业务 processor，参数与返回值原样透传 |
-| `clock` | 可选，自定义时间源，默认 `Date.now` |
-
-`sendWithTimer(con, payload, options)`：
-
-| 字段 | 说明 |
-| --- | --- |
-| `time` | 从 `send` 开始算起的超时时间；`-1` 表示不超时，正数表示毫秒；`number` 或 `Memory<number>`；`0` / `Infinity` 不接受 |
-| `retire_cause` | 默认 `onTimeout` 使用的 cause，默认 `'default'` |
-| `onTimeout(context)` | 超时回调；缺省等价于 `({ retireThis }) => retireThis({ cause: retire_cause })` |
-| `clock` | 可选，自定义时间源，默认 `Date.now` |
-
-`onTimeout` 收到的 `context`：
-
-| 字段 | 说明 |
-| --- | --- |
-| `retireThis(opts?)` | 退休当前任务，等价于对该任务调用 `retireOne`；接受 `{ cause }` 或裸 `cause`，返回值同 `retireOne` |
-| `payload` | 当前任务的 payload |
-| `elapsed_time` | 从开始计时到超时触发经过的毫秒数 |
-
-规则：
-
-- 超时统一通过 retire 表达，结果为 `retired/in_waiting` 或 `retired/in_processing`，没有独立的 `scene: 'timeout'`；
-- `time` 传 `Memory<number>` 时，运行中的计时会跟随更新；改成 `-1` 停用计时，改回正数会从恢复时刻重新开始计时；
-- `ProcessorWithTimer` 通过 `getResultByHandle` 监听结果，`sendWithTimer` 直接监听 `sent.getResult()`；任务 done、failure、retired（包括外部 `retireOne`）都会取消计时；
-- `onTimeout` 可以选择不退休（例如条件判断后放过任务），此时任务照常执行；
-- `sendWithTimer` 在 `send` 之前校验初始 `time`（`Memory` 取当前值），非法时同步抛错且不会入队；`ProcessorWithTimer` 在构造时校验。运行时把 `Memory` 改成非法值会由 `Memory` 捕获并经 `console.warn` 报告，已有的 timer 不会被取消；
-- `time` 只接受 `-1` 或正安全整数；`0`、`Infinity` 和其他负数都会被拒绝。helper 不会把 `-1`/`0`/`Infinity` 传给 `Timer`，`Timer` 始终只接收正安全整数；
-- `ProcessorWithTimer` 的 cause 泛型 `C` 应与传入的 `Conveyor` 一致；例如 `ProcessorWithTimer<number, void, 'timeout'>`，否则 TypeScript 会拒绝不匹配的 processor。
-
-不使用 helper 时，也可以手动用 `Timer` 与 `retireOne` 组合（helper 内部就是这么做的）。
+超时最终表现为带用户自定义 cause 的 `retired/...` 结果，不是独立的 `timeout` scene。
 
 ---
 
@@ -481,13 +393,6 @@ type TaskHandle = Readonly<{
 - `Processor`
 - `ProcessorOptions`
 - `BacklogsSorter`
-- `cleanupConveyor`
-- `ProcessorWithTimer`
-- `sendWithTimer`
-- `ProcessorWithTimerOptions`
-- `SendWithTimerOptions`
-- `TimeValue`
-- `TimeoutContext`
 - `RetireThis`
 - `RetireThisOptions`
 
