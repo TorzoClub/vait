@@ -81,7 +81,7 @@ export function Timer(
           setTotalTime(ms)
           schedule(ms)
           break
-        default:
+        case 'running':
           // running: keep the original start_time, only change the total duration
           setTotalTime(ms)
 
@@ -96,6 +96,12 @@ export function Timer(
               fire()
             }
           }
+          break
+        /* v8 ignore start */
+        default:
+          // 防御性分支：TimerState 是内部闭合联合类型，正常路径不可达。
+          throw new Error(`unknown timer state: ${getState()}`)
+        /* v8 ignore stop */
       }
     },
     cancel() {
@@ -115,8 +121,11 @@ export function Timer(
           return 0
         case 'idle':
           return Infinity
+        /* v8 ignore start */
         default:
+          // 防御性分支：TimerState 是内部闭合联合类型，正常路径不可达。
           throw new Error(`unknown timer state: ${getState()}`)
+        /* v8 ignore stop */
       }
     },
     elapsedTime() {
@@ -128,8 +137,11 @@ export function Timer(
           return getFrozenElapsedTime()
         case 'idle':
           return 0
+        /* v8 ignore start */
         default:
+          // 防御性分支：TimerState 是内部闭合联合类型，正常路径不可达。
           throw new Error(`unknown timer state: ${getState()}`)
+        /* v8 ignore stop */
       }
     },
   }

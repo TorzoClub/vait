@@ -115,6 +115,52 @@ describe('Timer', () => {
     expect(onTimeout).toHaveBeenCalledTimes(1)
   })
 
+  test('重复 cancel 是幂等的，冻结值不变且之后仍可 reset', async () => {
+    const onTimeout = vi.fn()
+    const timer = Timer(Date.now, onTimeout)
+
+    timer.reset(100)
+    await vi.advanceTimersByTimeAsync(20)
+    timer.cancel()
+
+    const elapsed = timer.elapsedTime()
+    const countdown = timer.countdown()
+
+    timer.cancel()
+
+    expect(timer.elapsedTime()).toBe(elapsed)
+    expect(timer.countdown()).toBe(countdown)
+    expect(timer.elapsedTime()).toBe(20)
+    expect(timer.countdown()).toBe(80)
+
+    timer.reset(100)
+    expect(timer.elapsedTime()).toBe(0)
+    expect(timer.countdown()).toBe(100)
+
+    await vi.advanceTimersByTimeAsync(100)
+    expect(onTimeout).toHaveBeenCalledTimes(1)
+  })
+
+  test('fired 之后 cancel 是 no-op，不改变冻结值', async () => {
+    const onTimeout = vi.fn()
+    const timer = Timer(Date.now, onTimeout)
+
+    timer.reset(100)
+    await vi.advanceTimersByTimeAsync(100)
+
+    const elapsed = timer.elapsedTime()
+    const countdown = timer.countdown()
+
+    timer.cancel()
+
+    expect(timer.elapsedTime()).toBe(elapsed)
+    expect(timer.countdown()).toBe(countdown)
+    expect(timer.elapsedTime()).toBe(100)
+    expect(timer.countdown()).toBe(0)
+    expect(onTimeout).toHaveBeenCalledTimes(1)
+    expect(() => timer.reset(100)).toThrow(Error)
+  })
+
   test('onTimeout 之后 elapsedTime / countdown 冻结，reset 报错', async () => {
     const onTimeout = vi.fn()
     const timer = Timer(Date.now, onTimeout)
@@ -139,6 +185,46 @@ describe('Timer', () => {
     expect(() => timer.reset(NaN)).toThrow(TypeError)
     expect(() => timer.reset(Infinity)).toThrow(TypeError)
     expect(() => timer.reset(Number.MAX_SAFE_INTEGER + 1)).toThrow(TypeError)
+  })
+
+  test('running 时 reset 到已经流逝的时长会立即触发 onTimeout', async () => {
+    const onTimeout = vi.fn()
+    const timer = Timer(Date.now, onTimeout)
+
+    timer.reset(100)
+    await vi.advanceTimersByTimeAsync(60)
+    timer.reset(50)
+
+    expect(onTimeout).toHaveBeenCalledTimes(1)
+    expect(timer.elapsedTime()).toBe(60)
+    expect(timer.countdown()).toBe(0)
+    expect(() => timer.reset(100)).toThrow(Error)
+  })
+
+  test('cancel 后已排队的旧 timeout 回调不会触发 onTimeout', () => {
+    vi.useRealTimers()
+    let scheduled: (() => void) | undefined
+    const set_timeout = vi.spyOn(globalThis, 'setTimeout').mockImplementation(((
+      fn: () => void,
+    ) => {
+      scheduled = fn
+      return 0 as unknown as ReturnType<typeof setTimeout>
+    }) as typeof setTimeout)
+    const clear_timeout = vi.spyOn(globalThis, 'clearTimeout').mockImplementation(() => {})
+    const on_timeout = vi.fn()
+
+    try {
+      const timer = Timer(() => 0, on_timeout)
+      timer.reset(10)
+      timer.cancel()
+
+      expect(scheduled).toBeTypeOf('function')
+      scheduled!()
+      expect(on_timeout).not.toHaveBeenCalled()
+    } finally {
+      set_timeout.mockRestore()
+      clear_timeout.mockRestore()
+    }
   })
 
   test('cancel 时只读一次 clock，frozen elapsed / countdown 来自同一时刻', () => {
