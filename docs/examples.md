@@ -118,30 +118,28 @@ const message = await withTimeout(waitForMessage(), 3000)
 ### 带校验的状态与变更通知（Memory）
 
 ```ts
-import { Memory, Signal } from 'vait'
+import { Memory } from 'vait'
 
-const changed = Signal<number>()
 const count = Memory(0, {
   checker: v => {
     if (!Number.isInteger(v) || v < 0) {
       throw new RangeError('count 必须是非负整数')
     }
   },
-  sig_updated: changed,
+  onUpdated(new_value) {
+    console.log('count changed:', new_value)
+  },
 })
-
-const cancel = changed.receive(v => console.log('count changed:', v))
 
 count.update(5) // 打印 count changed: 5
 
 try {
-  count.update(1.5) // 抛 RangeError
+  count.update(1.5) // 抛 RangeError，且不会调用 onUpdated
 } catch (err) {
   console.log('被拒绝:', (err as Error).message)
 }
 
 console.log(count.get()) // 5，校验失败不会写入
-cancel()
 ```
 
 ### 只需要可变引用（Reference）

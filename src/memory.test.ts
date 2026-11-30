@@ -1,5 +1,10 @@
-import { Memory, MemoryError, type MemoryOptions, type MemoryChecker } from './memory'
-import { Signal } from './signal'
+import {
+  Memory,
+  MemoryReenteredError,
+  type MemoryChecker,
+  type MemoryOptions,
+  type MemoryUpdatedCallback,
+} from './memory'
 
 function expectVoid(value: void) {
   expect(value).toBeUndefined()
@@ -66,39 +71,31 @@ describe('Memory', () => {
     expect(b.get()).toBe(20)
   })
 
-  test('构造时校验初始值，构造过程不触发信号', () => {
-    const calls: number[] = []
-    const sig = Signal<number>()
-    const received: number[] = []
-
-    sig.receive(value => {
-      received.push(value)
-    })
+  test('构造时校验初始值，且不调用 onUpdated', () => {
+    const checker_calls: number[] = []
+    const updated_calls: number[] = []
 
     const memory = Memory(0, {
       checker(value) {
-        calls.push(value)
+        checker_calls.push(value)
       },
-      sig_updated: sig,
+      onUpdated(value) {
+        updated_calls.push(value)
+      },
     })
 
-    expect(calls).toEqual([0])
-    expect(received).toEqual([])
+    expect(checker_calls).toEqual([0])
+    expect(updated_calls).toEqual([])
 
     expectVoid(memory.update(1))
-    expect(calls).toEqual([0, 1])
-    expect(received).toEqual([1])
+    expect(checker_calls).toEqual([0, 1])
+    expect(updated_calls).toEqual([1])
   })
 
   test('初始值校验失败时抛原错误且不创建实例', () => {
     const error = new Error('invalid initial value')
-    const sig = Signal<number>()
     let checker_calls = 0
-    let signal_calls = 0
-
-    sig.receive(() => {
-      signal_calls += 1
-    })
+    let updated_calls = 0
 
     let caught: unknown = undefined
     try {
@@ -109,7 +106,9 @@ describe('Memory', () => {
             throw error
           }
         },
-        sig_updated: sig,
+        onUpdated() {
+          updated_calls += 1
+        },
       })
     } catch (err) {
       caught = err
@@ -117,7 +116,7 @@ describe('Memory', () => {
 
     expect(caught).toBe(error)
     expect(checker_calls).toBe(1)
-    expect(signal_calls).toBe(0)
+    expect(updated_calls).toBe(0)
   })
 
   test('只有 checker 时每次 update 都校验且不触发通知', () => {
@@ -148,15 +147,23 @@ describe('Memory', () => {
     expect(calls).toEqual([0, 1, -1])
   })
 
-  test('update 校验失败时保持原值且不触发信号', () => {
+  test('只有 onUpdated 时也会在写入后通知', () => {
+    const seen: number[] = []
+    const memory = Memory(0, {
+      onUpdated(value) {
+        seen.push(value)
+      },
+    })
+
+    expectVoid(memory.update(1))
+    expect(seen).toEqual([1])
+    expect(memory.get()).toBe(1)
+  })
+
+  test('update 校验失败时保持原值且不触发 onUpdated', () => {
     const error = new Error('negative value')
     const calls: number[] = []
-    const sig = Signal<number>()
-    let signal_calls = 0
-
-    sig.receive(() => {
-      signal_calls += 1
-    })
+    const updated: number[] = []
 
     const memory = Memory(0, {
       checker(value) {
@@ -165,7 +172,9 @@ describe('Memory', () => {
           throw error
         }
       },
-      sig_updated: sig,
+      onUpdated(value) {
+        updated.push(value)
+      },
     })
 
     expect(calls).toEqual([0])
@@ -179,22 +188,21 @@ describe('Memory', () => {
 
     expect(caught).toBe(error)
     expect(memory.get()).toBe(0)
-    expect(signal_calls).toBe(0)
+    expect(updated).toEqual([])
     expect(calls).toEqual([0, -1])
 
     expectVoid(memory.update(1))
     expect(memory.get()).toBe(1)
-    expect(signal_calls).toBe(1)
+    expect(updated).toEqual([1])
     expect(calls).toEqual([0, -1, 1])
   })
 
-  test('信号在写入后触发，监听器读到新值；同值更新同样触发', () => {
-    const sig = Signal<number>()
-    const memory = Memory(0, { sig_updated: sig })
+  test('onUpdated 在写入后调用，回调读到新值；同值更新同样触发', () => {
     const seen: Array<readonly [number, number]> = []
-
-    sig.receive(value => {
-      seen.push([value, memory.get()] as const)
+    const memory = Memory(0, {
+      onUpdated(value) {
+        seen.push([value, memory.get()] as const)
+      },
     })
 
     expectVoid(memory.update(1))
@@ -204,48 +212,46 @@ describe('Memory', () => {
     expect(seen).toEqual([[1, 1], [1, 1]])
   })
 
-  test('信号监听器抛错时 console.warn，且其他监听器继续执行', () => {
+  test('onUpdated 抛错时 console.warn，值已提交且外层 update 不抛错', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
-    const original = new Error('observer failed')
-    const sig = Signal<number>()
-    const calls: string[] = []
+    const original = new Error('callback failed')
 
-    sig.receive(() => {
-      calls.push('first')
-      throw original
-    })
-    sig.receive(() => {
-      calls.push('second')
-    })
-
-    const memory = Memory(0, { sig_updated: sig })
-
-    expect(() => memory.update(1)).not.toThrow()
-    expect(memory.get()).toBe(1)
-    expect(calls).toEqual(['first', 'second'])
-    expect(warn).toHaveBeenCalledTimes(1)
-    expect(warn).toHaveBeenCalledWith('Memory update signal handler failed:', original)
-  })
-
-  test('信号监听器内重入时 console.warn，值已提交', () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
-    const sig = Signal<number>()
-    const memory = Memory(0, { sig_updated: sig })
-
-    sig.receive(value => {
-      memory.update(value + 1)
+    const memory = Memory(0, {
+      onUpdated() {
+        throw original
+      },
     })
 
     expect(() => memory.update(1)).not.toThrow()
     expect(memory.get()).toBe(1)
     expect(warn).toHaveBeenCalledTimes(1)
     expect(warn).toHaveBeenCalledWith(
-      'Memory.update reentered from a signal handler:',
-      expect.any(MemoryError),
+      'Memory onUpdated callback failed:',
+      original,
     )
   })
 
-  test('checker 内重入时抛出 MemoryError，值不变', () => {
+  test('onUpdated 内重入 update 时抛出 MemoryReenteredError，值已提交', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    let reenter = true
+    let memory!: Memory<number>
+
+    memory = Memory(0, {
+      onUpdated(value) {
+        if (reenter) memory.update(value + 1)
+      },
+    })
+
+    expect(() => memory.update(1)).toThrow(MemoryReenteredError)
+    expect(memory.get()).toBe(1)
+    expect(warn).not.toHaveBeenCalled()
+
+    reenter = false
+    expect(() => memory.update(2)).not.toThrow()
+    expect(memory.get()).toBe(2)
+  })
+
+  test('checker 内重入时抛出 MemoryReenteredError，值不变', () => {
     let armed = false
     let memory!: Memory<number>
 
@@ -266,17 +272,20 @@ describe('Memory', () => {
       caught = err
     }
 
-    expect(caught).toBeInstanceOf(MemoryError)
+    expect(caught).toBeInstanceOf(MemoryReenteredError)
     expect(memory.get()).toBe(0)
   })
 
-  test('类型契约：Readonly、options 与 MemoryError', () => {
+  test('类型契约：Readonly、options、onUpdated 与 Memory 错误', () => {
     const checker: MemoryChecker<number> = value => {
       if (value < 0) {
         throw new RangeError('negative')
       }
     }
-    const options: MemoryOptions<number> = { checker }
+    const onUpdated: MemoryUpdatedCallback<number> = value => {
+      expect(value).toBeGreaterThanOrEqual(0)
+    }
+    const options: MemoryOptions<number> = { checker, onUpdated }
     const memory: Memory<number> = Memory(0, options)
     const get: () => number = memory.get
 
@@ -284,8 +293,8 @@ describe('Memory', () => {
     expectVoid(memory.update(1))
     expect(memory.get()).toBe(1)
 
-    const error = new MemoryError('boom')
-    expect(error).toBeInstanceOf(Error)
-    expect(error.name).toBe('MemoryError')
+    const reentered = new MemoryReenteredError('reentered')
+    expect(reentered).toBeInstanceOf(Error)
+    expect(reentered.name).toBe('MemoryReenteredError')
   })
 })

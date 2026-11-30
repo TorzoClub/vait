@@ -1,7 +1,7 @@
 import {
   Memo,
   Memory,
-  MemoryError,
+  MemoryReenteredError,
   nextMicrotask,
   Reference,
   Signal,
@@ -12,7 +12,7 @@ import {
 } from './index'
 
 describe('public entry', () => {
-  test('导出 Memory、Reference、MemoryError 与 Legacy Memo', () => {
+  test('导出 Memory、Reference、Memory 错误与 Legacy Memo', () => {
     const ref: Reference<number> = Reference(1)
     expect(ref.get()).toBe(1)
     ref.mutate(2)
@@ -33,7 +33,7 @@ describe('public entry', () => {
     memory.update(6)
     expect(memory.get()).toBe(6)
 
-    expect(new MemoryError('boom')).toBeInstanceOf(MemoryError)
+    expect(new MemoryReenteredError('reentered')).toBeInstanceOf(MemoryReenteredError)
     expect(Memo(0)[0]()).toBe(0)
 
     const sig = Signal<number>()

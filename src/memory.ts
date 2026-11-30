@@ -1,12 +1,13 @@
 import { ReentrancyGuard } from './internal/utils'
 import { Reference } from './ref'
-import { type Signal } from './signal'
 
 export type MemoryChecker<V> = (v: V) => void
 
+export type MemoryUpdatedCallback<V> = (new_value: V) => void
+
 export type MemoryOptions<V> = Readonly<{
   checker?: MemoryChecker<V>
-  sig_updated?: Signal<V>
+  onUpdated?: MemoryUpdatedCallback<V>
 }>
 
 export type Memory<V> = Readonly<{
@@ -14,49 +15,50 @@ export type Memory<V> = Readonly<{
   update(v: V): void
 }>
 
-export class MemoryError extends Error {
-  name: 'MemoryError'
+export class MemoryReenteredError extends Error {
+  name: string = 'MemoryReenteredError'
   constructor(message: string, opts?: { cause?: unknown }) {
     super(message, opts)
-    this.name = 'MemoryError'
+    this.name = 'MemoryReenteredError'
   }
 }
 
 const DESC_UPDATE_REENTRY = 'Memory.update cannot be called reentrantly'
 
-function triggerUpdated<V>(sig_updated: Signal<V>, new_val: V): void {
-  const result = sig_updated.trigger(new_val)
-
-  if (result.scene === 'has_error') {
-    for (const error of result.errors) {
-      if (error instanceof MemoryError) {
-        console.warn('Memory.update reentered from a signal handler:', error)
-      } else {
-        console.warn('Memory update signal handler failed:', error)
-      }
+function notifyUpdated<V>(
+  onUpdated: MemoryUpdatedCallback<V>,
+  new_val: V,
+): void {
+  try {
+    onUpdated(new_val)
+  } catch (error) {
+    if (error instanceof MemoryReenteredError) {
+      throw error
+    } else {
+      console.warn('Memory onUpdated callback failed:', error)
     }
   }
 }
 
 function MakeUpdate<V>(
   ref: Reference<V>,
-  { checker, sig_updated }: MemoryOptions<V>,
+  { checker, onUpdated }: MemoryOptions<V>,
 ): (new_val: V) => void {
-  if (checker && sig_updated) {
+  if (checker && onUpdated) {
     return (new_val) => {
       checker(new_val)
       ref.mutate(new_val)
-      triggerUpdated(sig_updated, new_val)
+      notifyUpdated(onUpdated, new_val)
     }
   } else if (checker) {
     return (new_val) => {
       checker(new_val)
       ref.mutate(new_val)
     }
-  } else if (sig_updated) {
+  } else if (onUpdated) {
     return (new_val) => {
       ref.mutate(new_val)
-      triggerUpdated(sig_updated, new_val)
+      notifyUpdated(onUpdated, new_val)
     }
   } else {
     return (new_val) => {
@@ -76,7 +78,7 @@ export function Memory<V>(
   return {
     get: ref.get,
     update: ReentrancyGuard(
-      () => new MemoryError(DESC_UPDATE_REENTRY),
+      () => new MemoryReenteredError(DESC_UPDATE_REENTRY),
       MakeUpdate(ref, opts),
     ),
   }

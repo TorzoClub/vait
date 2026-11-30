@@ -17,7 +17,7 @@
 | 长期提交同构任务、背压、退休、结构化结果 | `Conveyor` | Stable |
 | 手动完成或取消 Promise | `Wait` / `OuterPromise` | Stable |
 | 延时、取消延时、可查询进度的定时器 | `timeout` / `rejectTimeout` / `Timer` | Stable |
-| 可变引用、发布订阅、可观察状态 | `Signal` / `Reference` / `Memory` | Stable |
+| 可变引用、显式订阅、带校验/回调状态 | `Signal` / `Reference` / `Memory` | Stable |
 | 已有 `Memo` / `WithValidating` / `ChangedSignal` 代码 | `Memo` / `WithValidating` / `ChangedSignal` | Legacy |
 | 按 key 分组串行 | 每个 key 建一个 `Conveyor` | Stable |
 | 已有 `Sequence` / `Concurrent` 代码 | `Sequence` / `Concurrent` | Legacy |
@@ -40,7 +40,7 @@
 | API Reference | [定时器：Timer](./timer.md) | Stable | `set` / `cancel` / `countdown` / `elapsedTime` 与状态语义 |
 | API Reference | [信号：Signal](./signal.md) | Stable | `Signal`、`Signal.once`、`Signal.wait` |
 | API Reference | [可变引用：Reference](./reference.md) | Stable | `Reference`、`Reference.tuple`、raw 写入语义 |
-| API Reference | [可观察状态：Memory](./memory.md) | Stable | `Memory`、初始校验、变更通知、错误与重入语义 |
+| API Reference | [可观察状态：Memory](./memory.md) | Stable | `Memory`、初始校验、`onUpdated` 通知、错误与重入语义 |
 | Legacy | [可观察状态：Memo](./legacy/memo.md) | Legacy | `Memo`、`WithValidating`、`ChangedSignal` |
 | Guides | [任务编排：Conveyor](./conveyor.md) | Stable | capacity、backlogs_limit、SentTask、retire cause、排序、cleanup |
 | Legacy | [串行执行：Sequence 与 Concurrent](./legacy/sequence.md) | Legacy | 串行执行与固定并发上限 |
