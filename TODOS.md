@@ -15,9 +15,8 @@
 ## API 命名与类型导出（P3）
 
 - [x] Conveyor 积压 API 拼写统一为 `backlogs`（`getBacklogs`；未发布，直接改名）。
-- [x] `ConveyorError` 文案修正为 `'This Conveyor is destroyed'`。
-- [ ] 导出 `TaskID`、`Task`（或改成公开命名），让使用者在声明层能命名这些类型；`TaskStatus`、`RetireResult` 已导出。同时检查 `Conveyor.getTaskIDByPromise` 的返回类型。
-- [ ] 验收：`npm run runtsc`、`npm test` 通过；破坏性变更写入变更日志。
+- [x] 导出 `TaskID`、`Task`，让使用者在声明层能命名这些类型；`TaskStatus`、`RetireResult`、`SentTask`、`RetireSignal` 等也已导出。`Conveyor.getTaskIDByPromise` 已移除，由 `SentTask.id` 取代。
+- [x] 验收：`npm run runtsc`、`npm test` 通过；破坏性变更写入变更日志。
 
 ## 相关
 

@@ -11,19 +11,36 @@
 - **`nextTick` 归为 Deprecated**：源码移至 `src/deprecated/next-tick.ts`，不再从包入口导出；新代码使用 [`nextMicrotask`](./primitives.md#nextmicrotask)，实现仍为 `Promise.resolve()`，但名称明确表示微任务。
 - **Signal 触发 API 调整**：`trigger` 现在执行全部监听器并返回 `TriggerResult`（错误在 `errors` 中），新增 `triggerWithFailfast`；移除 `triggerCareError` 与 `SignalError`。同时，在监听器内重入触发同一个 Signal 会抛 `SignalReentrancyError`，该错误会被外层触发收集。详见 [`Signal`](./signal.md)。
 - **`Memo` / `WithValidating` / `ChangedSignal` 归为 Legacy**：源码移动到 `src/legacy/memo.ts`，文档移动到 [`docs/legacy/memo.md`](./legacy/memo.md)，仍从包入口导出，行为保持，但不再主动增加能力。新代码使用 `Reference` / `Memory` / `Signal`。
-- **新增 `Conveyor`**：用于长期任务提交、背压、等待 / 处理超时、中断和结构化结果。新代码的任务编排优先使用 [`Conveyor`](./conveyor.md)。
-- **新增 `Executor`**：基于 `Conveyor` 的 async 函数批处理执行器。默认并发为 1，支持 `concurrency` / `backlogs_limit` / `waiting_timeout` / `processing_timeout` options，以及 `setConcurrency`、`destroy` 和类型只读的 `conveyor`。详见 [`Executor`](./executor.md)。
+- **`Conveyor` 升级为 v2**：`send` 返回 `SentTask`（含 `id` 和幂等 `getResult()`）；`setValve` 更名为 `setCapacity`；新增 `RetireCauseOf`、`retire_signal`、`cleanupConveyor` 和一次性 `backlogsSorting`。移除内置 waiting / processing timeout、`destroy`、`destroyed/*`、processor 生命周期信号和 `Conveyor.getTaskIDByPromise`。详见 [`Conveyor`](./conveyor.md)。
+- **`Executor` 重构**：不再基于 Conveyor，改用内部 TaskScheduler。options 只保留 `capacity`（默认 1），实例方法改为 `setCapacity(n)`；移除 `concurrency`、`backlogs_limit`、`waiting_timeout`、`processing_timeout`、`setConcurrency`、`destroy` 和 `conveyor`。任务失败以原始错误 reject。详见 [`Executor`](./executor.md)。
+- **移除内部 `TaskRunner`**：由 `TaskScheduler` 取代。
+- **移除旧 `ConveyorTimer`**：Conveyor 不再内置超时；公共 `Timer` 保持不变。
 - **`Queue` / `QueuePool` 归为 Legacy**：源码位于 `src/legacy/`，仍从包入口导出，行为保持，但不再主动增加能力。新代码优先使用 `Conveyor` 或 `Executor`；现有代码见 [`Queue`](./legacy/queue.md) 与 [`QueuePool`](./legacy/queue-pool.md)。
 - **`Sequence` / `Concurrent` / `concurrency` / `concurrentMap` 归为 Legacy**：源码移动到 `src/legacy/`，文档移动到 [`docs/legacy/sequence.md`](./legacy/sequence.md) 与 [`docs/legacy/concurrency.md`](./legacy/concurrency.md)，仍从包入口导出。新代码使用 `Executor` / `Conveyor`。直接从 `vait/src/...` 深层路径引入的代码需要改到 `vait/src/legacy/...`。
-- **`Conveyor` 实例不可变**：`Conveyor()` 返回的实例与 `signals` 对象已 `Object.freeze`，`ConveyorInstance` 类型改为 `Readonly`。运行时替换实例方法或属性会失败。
-- **Conveyor processor 信号 payload 调整**：`sig_processor_will_process` / `sig_processor_done` / `sig_processor_processed` 改为直接传内部 `Task<Payload>`；`sig_processor_failure` 改为 `{ task, error }`。task 已 `Object.freeze`，只读使用。
-- **移除 `sig_send_before`**：`Conveyor.signals` 不再提供 send 前置信号；`send()` 在销毁守卫后直接进入积压检查，避免前置回调中销毁导致的重入。
+- **`Conveyor` 实例不可变**：`Conveyor()` 返回的实例和 `SentTask`、`Task` 视图均为只读/冻结对象；内部状态通过方法调用变化。
 - **`CreateContext` / `Event` 归为 Deprecated**：源码位于 `src/deprecated/`，不再从包入口导出。`import { CreateContext } from 'vait'` 和 `import { Event } from 'vait'` 不可用；详情见 [上下文与事件](./deprecated/context-event.md)。
 - **`OutterPromise` 更名为 `OuterPromise`**：使用旧名称的代码需要更新导入。
-- **Conveyor 结果字段使用 `scene`**：结算结果通过 `scene` 判别，例如 `done`、`overflow`、`processor_failure`、`timeout/in_waiting`、`timeout/in_processing`、`retired/in_waiting`、`retired/in_processing`、`destroyed/in_waiting`、`destroyed/in_processing`。状态字符串也使用路径式名称。
+- **Conveyor 结果字段使用 `scene`**：当前结算结果为 `done`、`overflow`、`processor_failure`、`retired/in_waiting`、`retired/in_processing`。状态为 `waiting`、`processing`、`done`、`failure`、`retired/in_waiting`、`retired/in_processing`。
 - **包目标调整**：`package.json` 声明 Node.js ≥ 20；Vite 构建目标为 ECMAScript 2023。
 
 > `scene` 字段和路径式状态字符串只影响使用过 v5 预发布版本的代码；从更早版本直接升级时，应以当前文档中的 API 为准。
+
+## Conveyor / Executor 旧 API 迁移
+
+| 旧写法 | 新写法 |
+| --- | --- |
+| `con.setValve(n)` | `con.setCapacity(n)` |
+| `await con.send(p)` | `const sent = con.send(p); await sent.getResult()` |
+| `Conveyor.getTaskIDByPromise(p)` | 直接使用 `sent.id` |
+| processor `{ abort_signal }` | processor `{ retire_signal }` |
+| `retireOne(id)` | `retireOne(id, { cause })`；默认 cause 为 `'default'` |
+| `setWaitingTimeout` / `setProcessingTimeout` | 用 `Timer` + `retireOne` 组合 |
+| `destroy()` | `cleanupConveyor(con, cause)` |
+| `destroyed/*` 状态 | 无此状态；cleanup 后为 `retired/*` |
+| `Executor({ concurrency })` | `Executor({ capacity })` |
+| `executor.setConcurrency(n)` | `executor.setCapacity(n)` |
+| `executor.conveyor` / `executor.destroy()` | 不存在；需要生命周期时改用 Conveyor |
+| `Executor({ backlogs_limit / waiting_timeout / processing_timeout })` | 不存在；Executor 只负责轻量并发批处理 |
 
 ## Memo → Reference / Memory 迁移
 

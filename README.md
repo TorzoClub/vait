@@ -30,9 +30,10 @@ const conveyor = Conveyor(async (url: string) => {
   return response.text()
 })
 
-conveyor.setValve(3) // 最多 3 个任务同时处理
+conveyor.setCapacity(3) // 最多 3 个任务同时处理
 
-const result = await conveyor.send('https://example.com/')
+const sent = conveyor.send('https://example.com/')
+const result = await sent.getResult()
 
 if (result.scene === 'done') {
   console.log(result.return_value)
@@ -44,7 +45,7 @@ if (result.scene === 'done') {
 ```ts
 import { Executor, timeout } from 'vait'
 
-const executor = Executor({ concurrency: 3 })
+const executor = Executor({ capacity: 3 })
 
 const result = await Promise.all(
   [1, 2, 3, 4, 5].map(n => executor(async () => {

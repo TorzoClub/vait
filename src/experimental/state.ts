@@ -1,5 +1,5 @@
-import { Conveyor } from "./conveyor"
-import { Signal } from "./signal"
+import { Conveyor } from "../conveyor"
+import { Signal } from "../signal"
 
 // ============ 错误 ============
 
@@ -257,20 +257,20 @@ export function StateEffect<V>(
 
 const s = StateMachine(['a', 'b', 'c'])
 
-const changeCon = Conveyor(async (state, { abort_signal }) => {
+const changeCon = Conveyor(async (state: string, { retire_signal }) => {
   const controller = new AbortController()
-  const cancelSignalWatcher = Signal.once(abort_signal, controller.abort)
-  await fetch(`http://example.com/changeState/${state}`, { signal: controller.signal })
-  cancelSignalWatcher()
+  const cancelSignalWatcher = Signal.once(retire_signal, () => controller.abort())
+  try {
+    await fetch(`http://example.com/changeState/${state}`, { signal: controller.signal })
+  } finally {
+    cancelSignalWatcher()
+  }
 })
 
-const mutate = StateEffect(s, (to, from) => {
-  const send_promise = changeCon.send(to)
+const mutate = StateEffect(s, (to) => {
+  const sent = changeCon.send(to)
   return () => {
-    const id = Conveyor.getTaskIDByPromise(send_promise)
-    if (id) {
-      changeCon.retireOne(id)
-    }
+    changeCon.retireOne(sent.id)
   }
 })
 

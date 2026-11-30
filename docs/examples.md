@@ -14,28 +14,67 @@ const conveyor = Conveyor(async (id: number) => {
   return response.json()
 })
 
-conveyor.setValve(4)        // 最多 4 个任务同时处理
-conveyor.setBacklogsLimit(20)
+conveyor.setCapacity(4)        // 最多 4 个任务同时处理
+conveyor.setBacklogsLimit(20)  // waiting 任务最多 20 个
 
-const results = await Promise.all(
-  [1, 2, 3, 4].map(id => conveyor.send(id))
-)
+const sent_tasks = [1, 2, 3, 4].map(id => conveyor.send(id))
+const results = await Promise.all(sent_tasks.map(sent => sent.getResult()))
 
 const data = results.flatMap(result => (
   result.scene === 'done' ? [result.return_value] : []
 ))
 ```
 
-`send` 返回结构化结果；`overflow`、`timeout/*`、`retired/*`、`destroyed/*`、`processor_failure` 等场景可以在同一个 `switch` 中处理。
+`send` 返回 `{ id, getResult() }`；结果场景包括 `done`、`overflow`、`processor_failure` 和 `retired/*`。
+
+### 一次性调整 waiting 顺序（backlogsSorting）
+
+```ts
+const con = Conveyor(async (task: { id: number, priority: number }) => task.id)
+
+con.setCapacity(0) // 先暂停，保证所有 send 都进入 waiting
+const sent = [
+  con.send({ id: 1, priority: 1 }),
+  con.send({ id: 2, priority: 3 }),
+  con.send({ id: 3, priority: 2 }),
+]
+
+con.backlogsSorting(current => (
+  [...current].sort((a, b) => b.payload.priority - a.payload.priority)
+))
+
+con.setCapacity(1) // 按 priority 3 → 2 → 1 执行
+const results = await Promise.all(sent.map(item => item.getResult()))
+```
+
+### 退休与 cleanup
+
+```ts
+import { cleanupConveyor, Conveyor } from 'vait'
+
+const con = Conveyor<number, void, 'timeout'>(
+  async (n, { retire_signal }) => {
+    const controller = new AbortController()
+    retire_signal.receive(cause => controller.abort(cause))
+    await fetch(`https://example.com/items/${n}`, { signal: controller.signal })
+  }
+)
+
+const sent = con.send(1)
+con.retireOne(sent.id, { cause: 'timeout' })
+
+// 关闭：暂停派发并退休所有 waiting / processing
+cleanupConveyor(con, 'timeout')
+```
 
 ### 批量执行 async 函数（Executor）
 
-`Executor` 内部持有一个 Conveyor；`concurrency` 控制同时执行的 async 函数数量。
+`Executor` 是独立的轻量调度器，不基于 Conveyor；`capacity` 控制同时执行的 async 函数数量。
 
 ```ts
 import { Executor, timeout } from 'vait'
 
-const execute = Executor({ concurrency: 5 })
+const execute = Executor({ capacity: 5 })
 
 async function fetchOne(url: string) {
   await timeout(100) // 模拟网络请求
@@ -50,7 +89,7 @@ const results = await Promise.all(
 console.log(results.length) // 20
 ```
 
-需要背压、等待 / 处理超时、销毁或状态查询时，可通过 `execute.conveyor` 直接使用 Conveyor 能力。
+需要背压、退休或状态查询时，改用 [`Conveyor`](./conveyor.md)；Executor 不提供这些生命周期能力。
 
 ### 可取消的等待与超时保护（Wait / timeout）
 

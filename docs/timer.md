@@ -106,13 +106,15 @@ setTimeout(() => {
 
 ## 与 Conveyor 的关系
 
-Conveyor 用 `Timer` 实现等待超时与处理超时，但不总是创建实例：
+`Conveyor` 不再内置 waiting / processing timeout，因此不会创建 Timer。需要超时时，用 `Timer` 与 `retireOne` 组合：
 
-- 超时为 `-1`：**不创建 Timer**。
-- 超时为 `0`：创建 Timer 并 `set(0)`。
-- 超时为正数：创建 Timer 并 `set(ms)`。
-- 正数改正数：对已有 Timer 调用 `set(ms)`，保留该任务的原起点。
-- `-1` 改正数：为已存在的任务补建 Timer，并从**启用时刻**开始计时（无法回溯到任务入队/开始时刻）。
-- `retireOne` / `destroy`：取消该任务相关的 waiting / processing Timer。
+```ts
+const sent = con.send(payload)
+const timer = Timer(Date.now, () => con.retireOne(sent.id))
+timer.set(5_000)
 
-具体超时流程见 [任务编排：Conveyor](./conveyor.md)。
+const result = await sent.getResult()
+timer.cancel()
+```
+
+任务结束后记得 `cancel()`；Conveyor 不会替调用方清理这个 Timer。返回结果中的 cause 由 `retireOne` 的参数决定。
