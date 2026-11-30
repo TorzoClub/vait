@@ -37,7 +37,7 @@ type Signal<P = void> = Readonly<{
 
 | 成员 | 说明 |
 | --- | --- |
-| `receive(fn)` | 注册监听，返回取消函数 |
+| `receive(fn)` | 注册监听，返回取消函数；同一函数重复注册抛 `SignalDuplicateHandlerError` |
 | `cancelReceive(fn)` | 按函数引用移除监听 |
 | `trigger(payload)` | 执行全部监听器，收集错误并返回结果 |
 | `triggerWithFailfast(payload)` | 遇到第一个错误即停止，后续监听器不再执行 |
@@ -48,6 +48,28 @@ type Signal<P = void> = Readonly<{
 - `Signal()` 无 payload，`Signal<P>()` 有 payload；`trigger` 的签名随类型变化。
 - 触发是**同步**的：`trigger` 返回时所有（或 failfast 下直到出错的）监听器都已执行完毕。
 - `trigger` 本身**不打印警告、不抛出监听器错误**；调用方根据 `TriggerResult` 决定如何处理，例如 [`Memory`](./memory.md) 会通过 `console.warn` 输出错误。
+
+## 重复注册保护
+
+同一个函数只能向同一个 `Signal` 注册一次：
+
+```ts
+import { Signal, SignalDuplicateHandlerError } from 'vait'
+
+const sig = Signal()
+const handler = () => {}
+sig.receive(handler)
+
+try {
+  sig.receive(handler) // 抛 SignalDuplicateHandlerError
+} catch (err) {
+  console.log(err instanceof SignalDuplicateHandlerError) // true
+}
+
+sig.cancelReceive(handler) // 取消后可以重新注册
+```
+
+重复注册会同步抛错，且不会新增监听器。
 
 ## 错误处理
 

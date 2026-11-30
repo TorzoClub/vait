@@ -16,6 +16,13 @@ export class SignalReentrancyError extends Error {
   }
 }
 
+export class SignalDuplicateHandlerError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'SignalDuplicateHandlerError'
+  }
+}
+
 export type Signal<P = void> = Readonly<{
   trigger: [P] extends [void] ? () => TriggerResult : (payload: P) => TriggerResult
   triggerWithFailfast: [P] extends [void] ? () => TriggerResult : (payload: P) => TriggerResult
@@ -69,8 +76,12 @@ export function Signal<P>(): Signal<P> {
     triggerWithFailfast: ((payload: P) => dispatch('failfast', payload)) as Signal<P>['triggerWithFailfast'],
     cancelReceive,
     receive(fn) {
-      setHandlers(getHandlers().concat(fn))
-      return () => cancelReceive(fn)
+      if (getHandlers().includes(fn)) {
+        throw new SignalDuplicateHandlerError('Signal.receive handler already registered')
+      } else {
+        setHandlers(getHandlers().concat(fn))
+        return () => cancelReceive(fn)
+      }
     },
   }
 }

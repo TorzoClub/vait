@@ -7,7 +7,11 @@ export * from './legacy/concurrent-map'
 export * from './legacy/queue'
 export * from './legacy/queue-pool'
 export * from './legacy/sequence'
-export { Signal, SignalReentrancyError } from './signal'
+export {
+  Signal,
+  SignalDuplicateHandlerError,
+  SignalReentrancyError,
+} from './signal'
 export type { Handler, Handlers, TriggerResult } from './signal'
 export * from './timer'
 export * from './timeout'

@@ -5,6 +5,7 @@ import {
   nextMicrotask,
   Reference,
   Signal,
+  SignalDuplicateHandlerError,
   SignalReentrancyError,
   type MemoryOptions,
   type MemoryChecker,
@@ -45,6 +46,7 @@ describe('public entry', () => {
     expect(result).toEqual({ scene: 'done' })
     expect(received).toBe(7)
     expect(new SignalReentrancyError('boom')).toBeInstanceOf(Error)
+    expect(new SignalDuplicateHandlerError('duplicate')).toBeInstanceOf(Error)
     expect(typeof nextMicrotask).toBe('function')
   })
 })

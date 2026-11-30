@@ -1,4 +1,8 @@
-import { Signal, SignalReentrancyError } from './signal'
+import {
+  Signal,
+  SignalDuplicateHandlerError,
+  SignalReentrancyError,
+} from './signal'
 
 test('Signal', () => {
   const obj = Signal()
@@ -180,6 +184,36 @@ test('Signal receive() return value', () => {
   __val__ = 0
   sig.trigger()
   expect(__val__).toBe(0)
+})
+
+test('Signal receive 不允许重复注册同一个函数', () => {
+  const sig = Signal()
+  let calls = 0
+  const handler = () => {
+    calls += 1
+  }
+
+  sig.receive(handler)
+  expect(() => sig.receive(handler)).toThrow(SignalDuplicateHandlerError)
+
+  sig.trigger()
+  expect(calls).toBe(1)
+
+  sig.cancelReceive(handler)
+  expect(() => sig.receive(handler)).not.toThrow()
+})
+
+test('Signal receive 允许注册不同函数', () => {
+  const sig = Signal()
+  const first = vi.fn()
+  const second = vi.fn()
+
+  sig.receive(first)
+  expect(() => sig.receive(second)).not.toThrow()
+
+  sig.trigger()
+  expect(first).toHaveBeenCalledTimes(1)
+  expect(second).toHaveBeenCalledTimes(1)
 })
 
 test('Signal cancelReceive()', () => {
