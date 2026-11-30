@@ -7,7 +7,6 @@ import {
   cleanupConveyor,
   ProcessorTimer,
   SendTimer,
-  isTimeoutResult,
 } from 'vait'
 ```
 
@@ -344,7 +343,7 @@ sorter 执行期间：
 
 ## 错误与边界
 
-- `ConveyorError` 用于：`getTaskStatus` 的未知任务 ID、排序合法性错误、排序期间写操作 guard。
+- `ConveyorError` 用于：`getTaskStatus` 的未知 handle、排序合法性错误、排序期间写操作 guard。
 - `ConveyorError` 不用于 processor 失败；processor 失败走 `processor_failure` 结果。
 - `retire_signal` handler 错误只 warn，不影响结算。
 - 终态任务再次 retire 返回 `not_found`。
@@ -362,22 +361,23 @@ import {
   Memory,
   ProcessorTimer,
   SendTimer,
-  isTimeoutResult,
 } from 'vait'
 
 // 1. processor 级超时：从 processor 开始执行算起
-const con = Conveyor<number, void, 'timeout' | 'other'>(ProcessorTimer({
-  time: Memory(3000),      // 固定数字，或可运行时修改的 Memory
-  retire_cause: 'timeout',
-  onTimeout({ retireThis, payload, elapsed_time }) {
-    if (payload >= 0) {
-      retireThis({ cause: 'timeout' })
-    }
-  },
-  async processor(payload, { retire_signal }) {
-    // ...
-  },
-}))
+const con = Conveyor<number, void, 'timeout' | 'other'>(
+  ProcessorTimer<number, void, 'timeout' | 'other'>({
+    time: Memory(3000),      // 固定数字，或可运行时修改的 Memory
+    retire_cause: 'timeout',
+    onTimeout({ retireThis, payload, elapsed_time }) {
+      if (payload >= 0) {
+        retireThis({ cause: 'timeout' })
+      }
+    },
+    async processor(payload, { retire_signal }) {
+      // ...
+    },
+  }),
+)
 
 // 2. send 级超时：从 send 开始算起，覆盖 waiting 与 processing 两个阶段
 const task = SendTimer(con, payload, {
@@ -386,16 +386,14 @@ const task = SendTimer(con, payload, {
 })
 
 const result = await task.getResult()
-if (isTimeoutResult(result)) {
-  // waiting / processing 阶段超时
-}
+// 超时结果和普通 retire 一样，通过 scene/cause 读取；cause 由 onTimeout 决定
 ```
 
 `ProcessorTimer(options)`：
 
 | 字段 | 说明 |
 | --- | --- |
-| `time` | 从 processor 开始执行算起的超时时间；`number` 或 `Memory<number>`；`Infinity` 表示不超时 |
+| `time` | 从 processor 开始执行算起的超时时间；`-1` 表示不超时，正数表示毫秒；`number` 或 `Memory<number>`；`0` / `Infinity` 不接受 |
 | `retire_cause` | 默认 `onTimeout` 使用的 cause，默认 `'default'` |
 | `onTimeout(context)` | 超时回调；缺省等价于 `({ retireThis }) => retireThis({ cause: retire_cause })` |
 | `processor` | 实际的业务 processor，参数与返回值原样透传 |
@@ -405,7 +403,7 @@ if (isTimeoutResult(result)) {
 
 | 字段 | 说明 |
 | --- | --- |
-| `time` | 从 `send` 开始算起的超时时间；`number` 或 `Memory<number>`；`Infinity` 表示不超时 |
+| `time` | 从 `send` 开始算起的超时时间；`-1` 表示不超时，正数表示毫秒；`number` 或 `Memory<number>`；`0` / `Infinity` 不接受 |
 | `retire_cause` | 默认 `onTimeout` 使用的 cause，默认 `'default'` |
 | `onTimeout(context)` | 超时回调；缺省等价于 `({ retireThis }) => retireThis({ cause: retire_cause })` |
 | `clock` | 可选，自定义时间源，默认 `Date.now` |
@@ -421,12 +419,12 @@ if (isTimeoutResult(result)) {
 规则：
 
 - 超时统一通过 retire 表达，结果为 `retired/in_waiting` 或 `retired/in_processing`，没有独立的 `scene: 'timeout'`；
-- `time` 传 `Memory<number>` 时，运行中的计时会跟随更新，按「从开始算起的总时长」重新计算剩余时间；改成 `Infinity` 暂停计时，改回有限值会重新计时；
+- `time` 传 `Memory<number>` 时，运行中的计时会跟随更新；改成 `-1` 停用计时，改回正数会从恢复时刻重新开始计时；
 - `ProcessorTimer` 在 processor 结束、抛错或任务被 retire 时自动取消计时；`SendTimer` 在任务结算后自动取消计时；
 - `onTimeout` 可以选择不退休（例如条件判断后放过任务），此时任务照常执行；
-- `SendTimer` 在 `send` 之前校验初始 `time`（`Memory` 取当前值），非法时同步抛错且不会入队；`ProcessorTimer` 在构造时校验，运行时把 `Memory` 改成非法值会由 `Memory` 捕获并经 `console.warn` 报告；
-- `time` 接受非负安全整数或 `Infinity`；
-- 使用 `isTimeoutResult(result)` 判断结果是否由 `cause: 'timeout'` 产生。
+- `SendTimer` 在 `send` 之前校验初始 `time`（`Memory` 取当前值），非法时同步抛错且不会入队；`ProcessorTimer` 在构造时校验。运行时把 `Memory` 改成非法值会由 `Memory` 捕获并经 `console.warn` 报告，已有的 timer 不会被取消；
+- `time` 只接受 `-1` 或正安全整数；`0`、`Infinity` 和其他负数都会被拒绝。helper 不会把 `-1`/`0`/`Infinity` 传给 `Timer`，`Timer` 始终只接收正安全整数；
+- `ProcessorTimer` 的 cause 泛型 `C` 应与传入的 `Conveyor` 一致；例如 `ProcessorTimer<number, void, 'timeout'>`，否则 TypeScript 会拒绝不匹配的 processor。
 
 不使用 helper 时，也可以手动用 `Timer` 与 `retireOne` 组合（helper 内部就是这么做的）。
 
@@ -469,12 +467,10 @@ type TaskHandle = Readonly<{
 - `cleanupConveyor`
 - `ProcessorTimer`
 - `SendTimer`
-- `isTimeoutResult`
 - `ProcessorTimerOptions`
 - `SendTimerOptions`
 - `TimeValue`
 - `TimeoutContext`
-- `TIMEOUT_RETIRE_CAUSE`
 - `RetireThis`
 - `RetireThisOptions`
 

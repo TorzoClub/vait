@@ -76,7 +76,7 @@ count.update(2) // 不再打印
 
 - `watch` 只订阅**之后**的更新，不会立刻回调当前值；
 - 同一个函数重复 `watch` 只会生效一次（内部按函数引用去重）；
-- 回调抛错时经 `console.warn` 报告，不影响其它监听器，也不会让 `update` 抛错；
+- 普通回调抛错时经 `console.warn` 报告，不影响其它监听器，也不会让 `update` 抛错；但回调内重入 `update` 会抛 `MemoryReenteredError`（与 `onUpdated` 相同）；
 - 构造选项里的 `onUpdated` 与 `watch` 订阅者都会收到通知。
 
 ---

@@ -1,6 +1,5 @@
 import {
   cleanupConveyor,
-  isTimeoutResult,
   Memory,
   ProcessorTimer,
   SendTimer,

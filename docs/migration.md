@@ -124,7 +124,7 @@ import { Memo } from 'vait/legacy'
 
 以下模块在 4.3.0 中不存在，当前可以直接使用：
 
-- **`Conveyor`**：长期任务编排，支持容量、积压上限、`SentTask.getResult()`、retire、`backlogsSorting` 和 `cleanupConveyor`。`conveyor-helpers` 另外提供 `ProcessorTimer`（processor 级超时）/ `SendTimer`（send 级超时）与 `isTimeoutResult`：`time` 可以是固定数字或可实时调整的 `Memory<number>`，超时回调通过 `retireThis` 自行决定是否退休。Conveyor 本身不内置 timeout，processor 的 `options` 新增 `retireThis`。详见 [`Conveyor`](./conveyor.md)。
+- **`Conveyor`**：长期任务编排，支持容量、积压上限、`SentTask.getResult()`、retire、`backlogsSorting` 和 `cleanupConveyor`。`conveyor-helpers` 另外提供 `ProcessorTimer`（processor 级超时）/ `SendTimer`（send 级超时）：`time` 可以是固定数字或可实时调整的 `Memory<number>`，超时回调通过 `retireThis` 自行决定是否退休。Conveyor 本身不内置 timeout，processor 的 `options` 新增 `retireThis`。详见 [`Conveyor`](./conveyor.md)。
 - **`Executor`**：轻量并发批处理，支持 `capacity` / `setCapacity`。详见 [`Executor`](./executor.md)。
 - **`Reference`**：最小可变引用。详见 [`Reference`](./reference.md)。
 - **`Memory`**：带 checker、`onUpdated` 和重入保护的状态容器。详见 [`Memory`](./memory.md)。
