@@ -1,82 +1,80 @@
+# vait
 
-异步编程的一些实用函数。
+异步编程的实用工具集，主要覆盖三类能力：
 
-------
+- **任务编排与并发**：`Conveyor`、`Executor`
+- **Promise 与等待**：`OuterPromise`、`Wait`、`Timer`、`timeout`、`nextMicrotask`
+- **信号与状态**：`Signal`、`Reference`、`Memory`
 
-# 安装
+`Queue`、`QueuePool`、`Sequence`、`Concurrent`、`concurrency`、`concurrentMap` 归为 Legacy，改为从 `vait/legacy` 子路径导入，例如 `import { Queue } from 'vait/legacy'`；`Memo`、`WithValidating`、`ChangedSignal` 也归为 Legacy、从 `vait/legacy` 导入，新代码使用 `Reference` / `Memory` / `Signal`；`CreateContext`、`Event` 为 Deprecated，不再从入口导出。稳定性定义和完整目录见 [文档索引](./docs/README.md)。
+
+## 安装
 
 ```bash
-yarn add vait
-# or
 npm install --save vait
+# 或
+yarn add vait
 ```
 
-# 示例
+## 快速开始
 
-```javascript
-import { timeout } from 'vait'
+### 任务编排：Conveyor
 
-timeout(1000).then(() => {
-  console.log('hello after 1000ms')
+`Conveyor` 把提交的任务交给构造时传入的 `processor`，并按并发上限执行；每个任务返回结构化结果。
+
+```ts
+import { Conveyor } from 'vait'
+
+const conveyor = Conveyor(async (url: string) => {
+  const response = await fetch(url)
+  return response.text()
 })
-```
 
-```javascript
-import { Sequence, timeout } from 'vait'
+conveyor.setCapacity(3) // 最多 3 个任务同时处理
 
-const sq = Sequence()
+const sent = conveyor.send('https://example.com/')
+const result = await sent.getResult()
 
-function randomNumber(range) {
-  Math.floor(Math.random() * range);
+if (result.scene === 'done') {
+  console.log(result.return_value)
 }
-
-sq(async () => {
-  await timeout(randomNumber(100))
-  console.log('step one')
-})
-sq(async () => {
-  await timeout(randomNumber(100))
-  console.log('step two')
-})
-sq(async () => {
-  await timeout(randomNumber(100))
-  console.log('step three')
-})
-
-// 永远按调用顺序输出：
-//   step one
-//   step two
-//   step three
 ```
 
-```javascript
-import { Wait } from 'vait'
+### 批量执行：Executor
 
-const [wait, go] = Wait()
+```ts
+import { Executor, timeout } from 'vait'
 
-wait.then(str => {
-  // 如果不执行 go, 此函数将永远不会执行
-  console.log(str)
-})
+const executor = Executor({ capacity: 3 })
 
-go('hello, world') // 支持一个参数传入
+const result = await Promise.all(
+  [1, 2, 3, 4, 5].map(n => executor(async () => {
+    await timeout(100)
+    return n * 2
+  }))
+)
 
-go() // 因为是调用了 Promise resolve，所以前面 console.log(str) 只会执行一次
+console.log(result) // [2, 4, 6, 8, 10]
 ```
 
-```javascript
-// 一个"卡"住运行时的用法
-import { Wait } from 'vait'
+结果顺序与调用顺序一致；同时执行的 async 函数数量不超过 3。
 
-const [waiting, go] = Wait()
+### 信号：Signal
 
-;(async () => {
-  const value = await waiting
-  console.log('value accepted:', value)
-})()
+```ts
+import { Signal } from 'vait'
 
-setTimeout(() => {
-  // 一秒后才会出现 value accepted: 3.1415926
-  go(3.1415926)
-}, 1000)
+const ready = Signal<void>()
+const cancel = ready.receive(() => console.log('ready'))
+
+ready.trigger()
+cancel() // 取消订阅
 ```
+
+## 文档
+
+完整文档见 [docs/README.md](./docs/README.md)：包含稳定性分级、API 选择表、模块参考、示例和迁移说明。
+
+## License
+
+MIT © vec <vec@torzo.club>

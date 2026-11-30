@@ -1,42 +1,31 @@
-import { TimeoutRejected, rejectTimeout, timeout } from './timeout'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { timeout } from './timeout'
 
-test('timeout', async () => {
-  let value: number | undefined = undefined
-
-  const promise = timeout(100).then(() => {
-    value = 100
-  })
-  expect(value).toBe(undefined)
-
-  await promise
-
-  expect(value).toBe(100)
+beforeEach(() => {
+  vi.useFakeTimers()
 })
 
-test('timeout timing', async () => {
-  const start_time = Date.now()
-  await timeout(1000)
-  const end_time = Date.now()
-  const time_difference = end_time - start_time
-  expect(time_difference).toBeGreaterThanOrEqual(1000)
+afterEach(() => {
+  vi.useRealTimers()
 })
 
-test('rejectTimeout', async () => {
-  const waiting = timeout(100)
-  rejectTimeout(waiting)
-  expect(waiting).rejects.toThrow(TimeoutRejected)
-})
-
-test('rejectTimeout 无效的waiting', async () => {
-  const waiting = timeout(100)
-  rejectTimeout(new Promise(() => {}))
-
-  let c = 0
-  waiting.then(() => {
-    c += 1
+test('timeout 在指定时间后 resolve', async () => {
+  let done = false
+  const waiting = timeout(100).then(() => {
+    done = true
   })
 
-  await timeout(150)
+  expect(done).toBe(false)
+  await vi.advanceTimersByTimeAsync(99)
+  expect(done).toBe(false)
 
-  expect(c).toBe(1)
+  await vi.advanceTimersByTimeAsync(1)
+  await waiting
+  expect(done).toBe(true)
+})
+
+test('timeout 返回 Promise<void>', async () => {
+  const waiting = timeout(10)
+  await vi.advanceTimersByTimeAsync(10)
+  await expect(waiting).resolves.toBeUndefined()
 })

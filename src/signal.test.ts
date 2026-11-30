@@ -1,4 +1,8 @@
-import { Signal, SignalError } from './signal'
+import {
+  Signal,
+  SignalDuplicateHandlerError,
+  SignalReentrancyError,
+} from './signal'
 
 test('Signal', () => {
   const obj = Signal()
@@ -12,7 +16,7 @@ test('Signal trigger', () => {
   sig.receive(() => {
     __val__ = 999
   })
-  sig.trigger()
+  expect(sig.trigger()).toEqual({ scene: 'done' })
 
   expect(__val__).toBe(999)
 })
@@ -38,58 +42,131 @@ test('Signal trigger queue', () => {
     __val__ = 4
   })
 
-  sig.trigger()
+  expect(sig.trigger()).toEqual({ scene: 'done' })
 })
 
-function ignoreConsoleWarn(fakeWarning: typeof console.warn) {
-  const beforeConsole = console
-  global.console = {
-    ...console,
-    warn: fakeWarning,
-  }
-  return () => global.console = beforeConsole
-}
-
-test('Signal trigger ignore error', () => {
+test('Signal trigger 收集全部错误并继续执行后续监听器', () => {
   const sig = Signal<void>()
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
 
-  let __val__ = 0
-  let __is_call_console_warn__ = false
-
-  const restoreConsole = ignoreConsoleWarn(() => {
-    __is_call_console_warn__ = true
-  })
+  const first_error = new Error('first failure')
+  const second_error = new Error('second failure')
+  const calls: string[] = []
 
   sig.receive(() => {
-    throw Error('failure')
+    calls.push('first')
+    throw first_error
   })
   sig.receive(() => {
-    __val__ = 999
+    calls.push('second')
+    throw second_error
+  })
+  sig.receive(() => {
+    calls.push('third')
   })
 
-  sig.trigger()
+  const result = sig.trigger()
 
-  expect(__val__).toBe(999)
-  expect(__is_call_console_warn__).toBe(true)
+  expect(calls).toEqual(['first', 'second', 'third'])
+  expect(result).toEqual({
+    scene: 'has_error',
+    errors: [first_error, second_error],
+  })
+  expect(warn).not.toHaveBeenCalled()
 
-  restoreConsole()
+  warn.mockRestore()
 })
 
-test('Signal.triggerCareError() should throw error', () => {
-  const sig = Signal()
-  sig.receive(() => {
-    throw 233
-  })
-  expect(() => sig.triggerCareError()).toThrow(SignalError)
+test('Signal triggerWithFailfast 遇到第一个错误即停止', () => {
+  const sig = Signal<void>()
+  const error = new Error('first failure')
+  const calls: string[] = []
 
-  let catched = false
-  try {
-    sig.triggerCareError()
-  } catch (err: any) {
-    catched = true
-    expect(err.cause).toBe(233)
+  sig.receive(() => {
+    calls.push('first')
+    throw error
+  })
+  sig.receive(() => {
+    calls.push('second')
+  })
+
+  const result = sig.triggerWithFailfast()
+
+  expect(calls).toEqual(['first'])
+  expect(result).toEqual({ scene: 'has_error', errors: [error] })
+})
+
+test('Signal triggerWithFailfast 没有错误时返回 done', () => {
+  const sig = Signal<void>()
+  let called = 0
+
+  sig.receive(() => {
+    called += 1
+  })
+
+  expect(sig.triggerWithFailfast()).toEqual({ scene: 'done' })
+  expect(called).toBe(1)
+})
+
+test('监听器内再次 trigger 会被重入保护，错误进入 result 且其他监听器继续', () => {
+  const sig = Signal<void>()
+  const calls: string[] = []
+
+  sig.receive(() => {
+    calls.push('first')
+    sig.trigger()
+  })
+  sig.receive(() => {
+    calls.push('second')
+  })
+
+  const result = sig.trigger()
+
+  expect(calls).toEqual(['first', 'second'])
+  expect(result.scene).toBe('has_error')
+  if (result.scene === 'has_error') {
+    expect(result.errors).toHaveLength(1)
+    expect(result.errors[0]).toBeInstanceOf(SignalReentrancyError)
   }
-  expect(catched).toBe(true)
+})
+
+test('监听器内调用 triggerWithFailfast 同样被重入保护', () => {
+  const sig = Signal<void>()
+  let calls = 0
+
+  sig.receive(() => {
+    calls += 1
+    sig.triggerWithFailfast()
+  })
+
+  const result = sig.trigger()
+
+  expect(calls).toBe(1)
+  expect(result.scene).toBe('has_error')
+  if (result.scene === 'has_error') {
+    expect(result.errors[0]).toBeInstanceOf(SignalReentrancyError)
+  }
+})
+
+test('triggerWithFailfast 内重入时停止后续监听器', () => {
+  const sig = Signal<void>()
+  const calls: string[] = []
+
+  sig.receive(() => {
+    calls.push('first')
+    sig.trigger()
+  })
+  sig.receive(() => {
+    calls.push('second')
+  })
+
+  const result = sig.triggerWithFailfast()
+
+  expect(calls).toEqual(['first'])
+  expect(result.scene).toBe('has_error')
+  if (result.scene === 'has_error') {
+    expect(result.errors[0]).toBeInstanceOf(SignalReentrancyError)
+  }
 })
 
 test('Signal receive() return value', () => {
@@ -107,6 +184,36 @@ test('Signal receive() return value', () => {
   __val__ = 0
   sig.trigger()
   expect(__val__).toBe(0)
+})
+
+test('Signal receive 不允许重复注册同一个函数', () => {
+  const sig = Signal()
+  let calls = 0
+  const handler = () => {
+    calls += 1
+  }
+
+  sig.receive(handler)
+  expect(() => sig.receive(handler)).toThrow(SignalDuplicateHandlerError)
+
+  sig.trigger()
+  expect(calls).toBe(1)
+
+  sig.cancelReceive(handler)
+  expect(() => sig.receive(handler)).not.toThrow()
+})
+
+test('Signal receive 允许注册不同函数', () => {
+  const sig = Signal()
+  const first = vi.fn()
+  const second = vi.fn()
+
+  sig.receive(first)
+  expect(() => sig.receive(second)).not.toThrow()
+
+  sig.trigger()
+  expect(first).toHaveBeenCalledTimes(1)
+  expect(second).toHaveBeenCalledTimes(1)
 })
 
 test('Signal cancelReceive()', () => {
@@ -144,7 +251,6 @@ test('Signal cancelReceive() other func', () => {
 
   expect(__val__).toBe(0)
 })
-
 
 test('Signal cancelReceive() queue', () => {
   const sig = Signal<void>()
@@ -186,15 +292,12 @@ test('Signal a large quantity handlers', () => {
       l = i
     })
   }
-  sig.trigger()
+  expect(sig.trigger()).toEqual({ scene: 'done' })
   expect(l).toBe(HANDLER_NUMBER - 1)
   expect(c).toBe(HANDLER_NUMBER)
 })
 
-jest.setTimeout(30000)
 test('Signal a large quantity error handlers', async () => {
-  const restoreConsole = ignoreConsoleWarn(() => {})
-
   const sig = Signal()
   let l = -100
   let c = 0
@@ -209,11 +312,14 @@ test('Signal a large quantity error handlers', async () => {
 
   const waiting = Signal.wait(sig)
 
-  sig.trigger()
+  const result = sig.trigger()
 
   await waiting
-  restoreConsole()
 
+  expect(result.scene).toBe('has_error')
+  if (result.scene === 'has_error') {
+    expect(result.errors).toHaveLength(HANDLER_NUMBER)
+  }
   expect(l).toBe(HANDLER_NUMBER - 1)
   expect(c).toBe(HANDLER_NUMBER)
 })

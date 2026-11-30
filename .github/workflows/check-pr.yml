@@ -8,20 +8,50 @@ on:
 
 jobs:
   Test:
-    name: Test
+    name: Test (Node ${{ matrix.node-version }})
     runs-on: ubuntu-latest
+
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: ['22', '24']
 
     steps:
     - name: Copy Repo Files
-      uses: actions/checkout@v2
+      uses: actions/checkout@v4
     - name: Use Node.js
-      uses: actions/setup-node@v1
+      uses: actions/setup-node@v4
       with:
-        node-version: '20'
+        node-version: ${{ matrix.node-version }}
+        cache: 'npm'
     - name: Install modules
-      run: npm install
-    - name: ESLint
-      run: npm run test
+      run: npm ci
+    - name: Test
+      run: npm test
+
+  Build:
+    name: Build (Node ${{ matrix.node-version }})
+    runs-on: ubuntu-latest
+
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: ['22', '24']
+
+    steps:
+    - name: Copy Repo Files
+      uses: actions/checkout@v4
+    - name: Use Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: ${{ matrix.node-version }}
+        cache: 'npm'
+    - name: Install modules
+      run: npm ci
+    - name: Build
+      run: npm run build
+    - name: Check package contents
+      run: npm pack --dry-run
 
   CodeCheck:
     name: CodeCheck
@@ -29,15 +59,16 @@ jobs:
 
     steps:
     - name: Copy Repo Files
-      uses: actions/checkout@v2
+      uses: actions/checkout@v4
 
     - name: Use Node.js
-      uses: actions/setup-node@v1
+      uses: actions/setup-node@v4
       with:
-        node-version: '20'
+        node-version: '24'
+        cache: 'npm'
     - name: Install modules
-      run: npm install
+      run: npm ci
     - name: ESLint
       run: npm run lint-strict
     - name: TSC
-      run: npm run runtsc --noEmit
+      run: npm run runtsc
