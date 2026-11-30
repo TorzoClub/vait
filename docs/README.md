@@ -17,7 +17,7 @@
 | 长期提交同构任务、背压、退休、结构化结果 | `Conveyor` | Stable |
 | 外部 retire 联动、批量清理 | `cleanupConveyor` | Stable |
 | 手动完成或取消 Promise | `Wait` / `OuterPromise` | Stable |
-| 延时、取消延时、可查询进度的定时器 | `timeout` / `rejectTimeout` / `Timer` | Stable |
+| 简单延时 / 可控制的定时器 | `timeout` / `Timer` | Stable |
 | 可变引用、显式订阅、带校验/回调状态 | `Signal` / `Reference` / `Memory` | Stable |
 | 已有 `Memo` / `WithValidating` / `ChangedSignal` 代码 | `Memo` / `WithValidating` / `ChangedSignal` | Legacy |
 | 按 key 分组串行 | 每个 key 建一个 `Conveyor` | Stable |
@@ -36,9 +36,9 @@
 | 分组 | 文档 | 稳定性 | 内容 |
 | --- | --- | --- | --- |
 | 入门 | [安装与调用](./getting-started.md) | — | 环境要求、安装、引入、构建测试、命名约定 |
-| 基础原语 | [基础异步原语](./primitives.md) | Stable | `OuterPromise`、`Wait`、`nextMicrotask`、`timeout`、`rejectTimeout` |
+| 基础原语 | [基础异步原语](./primitives.md) | Stable | `OuterPromise`、`Wait`、`nextMicrotask`、`timeout` |
 | 调度与并发 | [批量执行：Executor](./executor.md) | Stable | 独立轻量调度、capacity、FIFO、错误隔离 |
-| API Reference | [定时器：Timer](./timer.md) | Stable | `set` / `cancel` / `countdown` / `elapsedTime` 与状态语义 |
+| API Reference | [定时器：Timer](./timer.md) | Stable | `reset` / `cancel` / `countdown` / `elapsedTime` 与状态语义 |
 | API Reference | [信号：Signal](./signal.md) | Stable | `Signal`、`Signal.once`、`Signal.wait` |
 | API Reference | [可变引用：Reference](./reference.md) | Stable | `Reference`、`Reference.tuple`、raw 写入语义 |
 | API Reference | [可观察状态：Memory](./memory.md) | Stable | `Memory`、初始校验、`onUpdated` 通知、错误与重入语义 |

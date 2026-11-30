@@ -91,10 +91,10 @@ console.log(results.length) // 20
 
 需要背压、退休或状态查询时，改用 [`Conveyor`](./conveyor.md)；Executor 不提供这些生命周期能力。
 
-### 可取消的等待与超时保护（Wait / timeout）
+### 等待与简单超时（Wait / timeout）
 
 ```ts
-import { Wait, timeout, rejectTimeout } from 'vait'
+import { Wait, timeout } from 'vait'
 
 // 把 Promise 的完成权交给外部回调
 function waitForMessage(): Promise<string> {
@@ -105,14 +105,11 @@ function waitForMessage(): Promise<string> {
   return waiting
 }
 
-// 超时保护：无论哪一方先完成，都清理定时器
-function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
-  const t = timeout(ms)
-  const timed = t.then(() => { throw new Error('timeout') })
-  return Promise.race([promise, timed]).finally(() => rejectTimeout(t))
-}
-
-const message = await withTimeout(waitForMessage(), 3000)
+// 简单超时保护：`timeout` 不支持取消；复杂控制请用 Timer
+const message = await Promise.race([
+  waitForMessage(),
+  timeout(3000).then(() => { throw new Error('timeout') }),
+])
 ```
 
 ### 带校验的状态与变更通知（Memory）

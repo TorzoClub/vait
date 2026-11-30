@@ -6,6 +6,8 @@ import { Timer } from 'vait'
 
 `Timer` 是一个有状态的单次定时器：通过 `reset(ms)` 开始计时，`cancel()` 终止，`countdown()` / `elapsedTime()` 查询进度。
 
+> 只需要简单延时，用 [`timeout(ms)`](./primitives.md#timeout)；需要取消、查询进度、动态调整或 Conveyor 超时控制时，使用 `Timer`。
+
 ```ts
 const timer = Timer(Date.now, function onTimeout() {
   console.log('timeout')

@@ -6,7 +6,7 @@ import {
   Wait, WaitingRejected,
   nextMicrotask,
   Timer,
-  timeout, rejectTimeout, TimeoutRejected,
+  timeout,
 } from 'vait'
 ```
 
@@ -112,13 +112,10 @@ timer.cancel()
 
 ---
 
-## timeout 与 rejectTimeout
+## timeout
 
 ```ts
 await timeout(1000) // 1 秒后 resolve
-
-const t = timeout(60_000)
-rejectTimeout(t)    // t 立刻以 TimeoutRejected 拒绝，并清除定时器
 ```
 
 **API**
@@ -126,34 +123,14 @@ rejectTimeout(t)    // t 立刻以 TimeoutRejected 拒绝，并清除定时器
 | 函数 | 说明 |
 | --- | --- |
 | `timeout(ms)` | 返回 `Promise<void>`，`ms` 后 resolve |
-| `rejectTimeout(waiting)` | 取消一个由 `timeout` 创建的 Promise，使其以 `TimeoutRejected` 拒绝 |
 
-**细节**
+`timeout` 只适合**简单的一次性延时**：
 
-- `rejectTimeout` 对**非 `timeout` 创建的 Promise 是空操作**（内部用 `WeakMap` 记录）。
-- 被取消时会 `clearTimeout`，不会残留定时器。
-- 拒绝错误的类型是 `TimeoutRejected`。
-- 已经 resolve 之后调用 `rejectTimeout` 不会改变结果。
+- 不能取消、不能查询剩余时间、不能修改时长；
+- 内部直接使用 `setTimeout`，不做额外校验；
+- 不需要复杂控制时，它比 `Timer` 更直接。
 
----
-
-## 组合示例：给任意 Promise 加超时
-
-```ts
-import { timeout, rejectTimeout } from 'vait'
-
-function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
-  const t = timeout(ms)
-  const timed = t.then(() => { throw new Error('request timeout') })
-  return Promise.race([promise, timed]).finally(() => {
-    rejectTimeout(t) // 清理定时器，避免长时间挂起
-  })
-}
-
-await withTimeout(fetch('/api').then(r => r.json()), 3000)
-```
-
-> 在 `finally` 里取消 `timeout`：即使主 Promise 先完成，也能立刻释放定时器。
+需要取消、查询进度、动态调整或重复计时时，请使用 [`Timer`](./timer.md)；Conveyor 的超时写法见 [Conveyor 超时写法](./conveyor-about-timeout.md)。
 
 ---
 

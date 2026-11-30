@@ -64,9 +64,9 @@ timer.cancel()
 ```
 
 - `Timer(ms, fn)` 不再支持；旧的 `CancelTimer` 类型也已移除。
-- 当前 `Timer` 支持 `set` / `cancel` / `countdown` / `elapsedTime`，并导出 `TimerState`。
-- 取消或触发后再调用 `set` 会抛错；状态和参数校验详见 [`Timer`](./timer.md)。
-- `timeout` / `rejectTimeout` 的公开签名和用法不变。
+- 当前 `Timer` 支持 `reset` / `cancel` / `countdown` / `elapsedTime`，并导出 `TimerState`。
+- `cancel` 后可以再次 `reset` 重新开始；`fired` 之后再调用 `reset` 会抛错。状态和参数校验详见 [`Timer`](./timer.md)。
+- `timeout` 只保留简单延时；`rejectTimeout` / `TimeoutRejected` 已移除，复杂超时控制改用 `Timer`。
 
 ### OutterPromise → OuterPromise
 
