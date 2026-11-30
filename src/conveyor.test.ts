@@ -1,5 +1,4 @@
 import {
-  cleanupConveyor,
   Conveyor,
   ConveyorError,
   type BacklogsSorter,
@@ -12,6 +11,7 @@ import {
   type Task,
   type TaskHandle,
 } from './conveyor'
+import { cleanupConveyor } from './conveyor-helpers'
 import { nextMicrotask } from './next-microtask'
 
 function deferred<T = void>() {

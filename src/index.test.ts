@@ -1,4 +1,6 @@
 import {
+  cleanupConveyor,
+  isTimeoutResult,
   Memory,
   MemoryReenteredError,
   nextMicrotask,

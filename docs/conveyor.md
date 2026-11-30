@@ -3,8 +3,11 @@
 ```ts
 import {
   Conveyor,
-  cleanupConveyor,
   ConveyorError,
+  cleanupConveyor,
+  sendWithTimeout,
+  retireAfterTimeout,
+  isTimeoutResult,
 } from 'vait'
 ```
 
@@ -241,6 +244,8 @@ type RetireSignal<C extends string> = Signal<C> & Readonly<{
 cleanupConveyor(con, cause?)
 ```
 
+实现位于 `src/conveyor-helpers.ts`，与超时 helper 一起从包入口导出。
+
 `destroy` 的组合替代：
 
 1. `setCapacity(0)`；
@@ -343,19 +348,36 @@ sorter 执行期间：
 
 新 Conveyor **没有**内置 waiting/processing timeout，也没有 `destroy`、`destroyed` 状态和 processor 生命周期信号。
 
-需要超时时，用公开的 `Timer` / `timeout` 与 retire 组合，例如：
+需要超时时，优先使用 `conveyor-helpers` 提供的组合：
+
+```ts
+// 发送并自动挂超时；超时后 retire，cause 为 'timeout'
+const { sent, timeout } = sendWithTimeout(con, payload, 5_000)
+
+const result = await sent.getResult()
+if (isTimeoutResult(result)) {
+  // waiting 或 processing 阶段超时
+}
+
+timeout.isTimedOut() // 超时是否已经触发
+timeout.cancel()      // 任务提前结算后可手动取消（也会自动取消）
+```
+
+已有 `SentTask` 时，可以单独挂超时：
 
 ```ts
 const sent = con.send(payload)
-
-const timer = Timer(Date.now, () => {
-  con.retireOne(sent.handle)
-})
-timer.set(5_000)
-
-const result = await sent.getResult()
-timer.cancel()
+const timeout = retireAfterTimeout(con, sent, 5_000)
 ```
+
+规则：
+
+- 超时会在对应阶段调用 `retireOne(handle, { cause: 'timeout' })`，结果为 `retired/in_waiting` 或 `retired/in_processing`；
+- 任务在超时前结算时会自动取消 Timer；`timeout.cancel()` 可提前取消；
+- `ms` 为 `Infinity` 表示不超时；非安全整数 / 负数与 `Timer.set` 一样同步抛错；
+- 需要 `cause: 'timeout'` 时，Conveyor 的 cause 泛型应包含 `'timeout'`，例如 `Conveyor<Payload, Return, 'timeout'>`。
+
+不使用 helper 时，也可以手动用 `Timer` 与 `retireOne` 组合（helper 内部就是这么做的）。
 
 ---
 
@@ -394,6 +416,11 @@ type TaskHandle = Readonly<{
 - `ProcessorOptions`
 - `BacklogsSorter`
 - `cleanupConveyor`
+- `sendWithTimeout`
+- `retireAfterTimeout`
+- `isTimeoutResult`
+- `TimeoutRetire`
+- `TIMEOUT_RETIRE_CAUSE`
 
 ---
 
