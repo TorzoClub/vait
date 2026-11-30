@@ -40,8 +40,7 @@ export function Timer(
   }
 
   function freeze() {
-    const state = getState()
-    switch (state) {
+    switch (getState()) {
       case 'idle':
         setFrozenElapsedTime(0)
         setFrozenCountdown(Infinity)
