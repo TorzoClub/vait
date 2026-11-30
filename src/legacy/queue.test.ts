@@ -2,10 +2,10 @@ import assert from 'assert'
 import { Queue, QueueSignal, WithPayload, runTask } from './queue'
 import { timeout } from '../timeout'
 import { Wait } from '../wait'
-import { Memo } from '../memo'
+import { Memo } from './memo'
 import { Signal } from '../signal'
-import { concurrency } from '../concurrency'
-import { nextTick } from '../next-tick'
+import { concurrency } from './concurrency'
+import { nextMicrotask } from '../next-microtask'
 
 test('runTask (Queue', async () => {
   const q = Queue()

@@ -1,9 +1,20 @@
-# 可观察状态：Memo
+# 可观察状态：Memo（Legacy）
 
-`Memo` 是一个「取值 / 设值 + 校验器 + 监听器」的最小状态容器。
+> **遗留模块警告**：这是遗留模块，不会更新，并且存在瑕疵，不应该使用。仅保留给已有代码参考。
+
+`Memo` 是一个「取值 / 设值 + 校验器 + 监听器」的最小状态容器。它仍以 Legacy 形式从 `vait/legacy` 子路径导出，保留给已有代码使用，但不再主动增加能力。
+
+新代码应优先使用 [`Reference`](../reference.md)（只需要可变引用时）或 [`Memory`](../memory.md)（需要安全更新与变更通知时）。`Memo` 归入 Legacy 的原因：
+
+- API 依赖较多 JS 魔法：数组内混放带 `type` 标记的函数、`splice` 重写数组、`Brand`，以及可被原地修改的函数对象身份；
+- 生命周期较重：watch / validator 动态增删、`forward`、`WithValidating` 的代理层、`ChangedSignal` 的隐式转发，都会把多个行为耦合在一个容器里；
+- 新设计把职责拆开：`Reference` 只负责原始可变引用，`Memory` 负责有校验、可回调的安全更新，`Signal` 负责显式订阅。相比 `Memo` 的隐式钩子与代理，组合方式更直接。
+
+`Memo` 的行为和 API 未改动；迁移映射见 [迁移与变更记录](../migration.md)。
+
 
 ```ts
-import { Memo, MemoError, WithValidating, ChangedSignal } from 'vait'
+import { Memo, MemoError, WithValidating, ChangedSignal } from 'vait/legacy'
 ```
 
 ---
@@ -96,7 +107,7 @@ Memo.forward(from, to) // 立即把 from 的值同步给 to，并持续单向转
 
 ## WithValidating
 
-在既有 Memo 之上包一层“带校验的视图”。
+基于已有 Memo 创建一个带校验的 Memo。
 
 ```ts
 const base = Memo(0)
@@ -127,7 +138,7 @@ getValidated() // 10（不跟随）
 
 这是有意设计：校验层只保证“经过它的写入”合法，不拦截绕过它的写入。
 
-- `WithValidating` 会先用当前值校验一次；不通过直接抛错。
+- `WithValidating` 会在构造时用当前值校验；不通过直接抛错。成功构造时校验器实际会调用两次（`WithValidating` 先校验一次，`Memo.addValidator` 注册时再立即校验一次）。
 - 校验失败时原值不变，`validated` 的值也不变。
 
 ---
@@ -151,9 +162,9 @@ Memo.change(source, 7) // source 变为 7，但 watching 仍是 5，信号不触
 - 返回 `[watchingMemo, receive]`。
 - 通过 `watchingMemo` 写入：既更新 `source`，也触发信号。
 - 直接改 `source`：不会反映到 `watchingMemo`，也不触发信号（单向转发 `watching → source`）。
-- 在信号回调里再次写 `watchingMemo` 会因递归设值抛 `MemoError`。
+- 在信号回调里再次写 `watchingMemo` 会因递归设值抛 `MemoError("can't setData in hooks")`；`ChangedSignal` 通过 `triggerWithFailfast` 把首个监听器错误抛回 Memo 的 after 钩子，因此 Memo 会按既有规则回滚。
 
-> 换句话说，`ChangedSignal` 更适合“作为可观察的写入代理”，而不是“监听外部对 Memo 的改动”。想监听任意改动请直接用 `Memo.watch`。
+> `ChangedSignal` 更适合作为可观察的写入入口，而不是监听外部对 Memo 的改动。需要监听任意改动时，应直接使用 `Memo.watch`。
 
 ---
 

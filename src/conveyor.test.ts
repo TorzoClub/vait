@@ -1,523 +1,973 @@
-import { test, expect, vi, beforeEach, afterEach } from 'vitest'
-import { Conveyor, ConveyorError } from './conveyor' // 请替换为你的实际导出路径
-import { timeout } from './timeout'
+import {
+  Conveyor,
+  ConveyorError,
+  type BacklogsSorter,
+  type ConveyorInstance,
+  type ConveyorSendResult,
+  type RetireCauseOf,
+  type RetireSignal,
+  type SentTask,
+  type TaskStatus,
+  type Task,
+  type TaskHandle,
+} from './conveyor'
+import { cleanupConveyor } from './conveyor-helpers'
+import { nextMicrotask } from './next-microtask'
 
-// 每次测试前开启假定时器
-beforeEach(() => {
-  vi.useFakeTimers()
-})
+function deferred<T = void>() {
+  let resolve!: (value: T | PromiseLike<T>) => void
+  const promise = new Promise<T>(res => {
+    resolve = res
+  })
+  return { promise, resolve }
+}
 
 afterEach(() => {
-  vi.useRealTimers()
+  vi.restoreAllMocks()
 })
 
-// 辅助函数：用于模拟异步操作
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+describe('Conveyor v2', () => {
+  test('send 返回 SentTask，getResult 幂等，完成后可查询状态', async () => {
+    const con = Conveyor(async (n: number) => n * 2)
+    const sent = con.send(2)
 
-// ============================================================================
-// 1. 基础流程与信号测试
-// ============================================================================
+    expect(typeof sent.handle).toBe('object')
+    expect(Object.isFrozen(sent)).toBe(true)
+    expect(Object.isFrozen(con)).toBe(true)
 
-test('基础发送与成功流程，并触发所有基础 Signal', async () => {
-  const sigSendBefore = vi.fn()
-  const sigWillProcess = vi.fn()
-  const sigDone = vi.fn()
-  const sigProcessed = vi.fn()
-
-  const con = Conveyor<string, string>(async (payload) => {
-    await sleep(100) // 模拟耗时操作
-    return `processed-${payload}`
+    const first = sent.getResult()
+    expect(sent.getResult()).toBe(first)
+    expect(con.getResultByHandle(sent.handle)).toBe(first)
+    expect(await first).toEqual({ scene: 'done', return_value: 4 })
+    expect(con.getTaskStatus(sent.handle)).toBe('done')
+    expect(con.getBacklogs()).toEqual([])
+    expect(con.getProcessing()).toEqual([])
   })
 
-  con.signals.sig_send_before.receive(sigSendBefore)
-  con.signals.sig_receiver_will_process.receive(sigWillProcess)
-  con.signals.sig_receiver_done.receive(sigDone)
-  con.signals.sig_receiver_processed.receive(sigProcessed)
+  test('TaskHandle 是对象，描述用于字符串表示，JSON 序列化抛错', async () => {
+    const con = Conveyor(
+      payload => `task ${payload}`,
+      async (payload: string) => payload,
+    )
+    const sent = con.send('abc')
 
-  const sendPromise = con.send('A')
-
-  expect(sigSendBefore).toHaveBeenCalledWith('A')
-
-  // 推进时间，让 receiver 执行完毕
-  await vi.advanceTimersByTimeAsync(100)
-
-  const result = await sendPromise
-
-  expect(result).toEqual({ type: 'done', return_value: 'processed-A' })
-  expect(sigWillProcess).toHaveBeenCalledTimes(1)
-  expect(sigDone).toHaveBeenCalledTimes(1)
-  expect(sigProcessed).toHaveBeenCalledTimes(1)
-})
-
-// ============================================================================
-// 2. 并发控制 (Valve) 与 背压 (Backlog)
-// ============================================================================
-
-test('并发控制：setValve 限制同时执行的任务数量', async () => {
-  let activeCount = 0
-  let maxActive = 0
-
-  const con = Conveyor(async () => {
-    activeCount++
-    maxActive = Math.max(maxActive, activeCount)
-    await sleep(100)
-    activeCount--
+    expect(typeof sent.handle).toBe('object')
+    expect(String(sent.handle)).toBe('ConveyorTask(desc=[[task abc]])')
+    expect(Object.isFrozen(sent.handle)).toBe(true)
+    expect(() => JSON.stringify(sent.handle)).toThrow(ConveyorError)
+    expect(() => JSON.stringify(sent.handle)).toThrow('TaskHandle cannot be serialized')
+    expect(await sent.getResult()).toEqual({ scene: 'done', return_value: 'abc' })
   })
 
-  con.setValve(2) // 最大并发 2
+  test('单参数 Conveyor 的 desc 是 N/A', async () => {
+    const con = Conveyor(async () => {})
+    const sent = con.send('abc')
 
-  // 瞬间塞入 4 个任务
-  const p1 = con.send(1)
-  const p2 = con.send(2)
-  const p3 = con.send(3)
-  const p4 = con.send(4)
-
-  await vi.advanceTimersByTimeAsync(200)
-  await Promise.all([p1, p2, p3, p4])
-
-  expect(maxActive).toBe(2) // 峰值并发绝对不能超过 2
-})
-
-test('背压控制：setBacklogsLimit 超过阈值直接返回 overflow', async () => {
-  const con = Conveyor(async () => { await sleep(100) })
-
-  con.setValve(1)
-  con.setBacklogsLimit(1) // 只能排队 1 个
-
-  const p1 = con.send(1) // 正在执行
-  const p2 = con.send(2) // 排队中 (长度 1)
-  const p3 = con.send(3) // 触发 overflow
-
-  expect(await p3).toEqual({ type: 'overflow' })
-
-  await vi.advanceTimersByTimeAsync(200)
-  await Promise.all([p1, p2])
-})
-
-// ============================================================================
-// 3. 超时机制 (Waiting & Processing) - 重点适配了 timeout=0 的逻辑
-// ============================================================================
-
-test('默认无超时限制（Infinity 的替代）：如果不显式 set，任务永远不会因为超时被干掉', async () => {
-  const con = Conveyor(async () => { await sleep(5000) }) // 耗时 5 秒
-
-  con.setValve(1)
-  // 注意：我们不调用 setWaitingTimeout 和 setProcessingTimeout
-
-  const p1 = con.send(1)
-  const p2 = con.send(2) // 排队中，理论上需要等 5 秒
-
-  // 快进 10 秒，p2 依然在排队，绝对不应该超时
-  await vi.advanceTimersByTimeAsync(10000)
-
-  // p1 此时已经执行完了，p2 也执行完了
-  const result1 = await p1
-  const result2 = await p2
-
-  expect(result1.type).toBe('done')
-  expect(result2.type).toBe('done')
-})
-
-test('等待超时：setWaitingTimeout 显式设置后，排队的任务超时', async () => {
-  const con = Conveyor(async () => { await sleep(100) })
-
-  con.setValve(1)
-  con.setWaitingTimeout(50) // 激活排队超时
-
-  const p1 = con.send(1) // 会占据 100ms
-  const p2 = con.send(2) // 排队，会在 50ms 时超时
-
-  // 快进 50ms，此时 p2 应该触发等待超时
-  await vi.advanceTimersByTimeAsync(50)
-
-  const result2 = await p2
-  expect(result2).toEqual({ type: 'timeout in waiting', elapsed_time: 50 })
-
-  // 再快进 50ms 让 p1 完成
-  await vi.advanceTimersByTimeAsync(50)
-  await p1
-})
-
-test('处理超时：setProcessingTimeout 显式设置后，执行超时并触发中断', async () => {
-  const abortFn = vi.fn()
-
-  const con = Conveyor(async (_, { abort_signal }) => {
-    abort_signal.receive(abortFn)
-    await sleep(100) // 故意耗时太久
+    expect(String(sent.handle)).toBe('ConveyorTask(desc=[[N/A]])')
+    expect(await sent.getResult()).toEqual({ scene: 'done', return_value: undefined })
   })
 
-  con.setProcessingTimeout(30) // 激活执行超时
+  test('capacity 限制并发，按 FIFO 取头', async () => {
+    const gate = deferred()
+    const order: number[] = []
+    const con = Conveyor(async (n: number) => {
+      order.push(n)
+      if (n === 1) await gate.promise
+      return n
+    })
 
-  const p = con.send(1)
+    con.setCapacity(1)
+    const first = con.send(1)
+    const second = con.send(2)
+    const third = con.send(3)
 
-  // 快进 30ms，触发执行超时
-  await vi.advanceTimersByTimeAsync(30)
+    await nextMicrotask()
+    expect(order).toEqual([1])
+    expect(con.getProcessing().map(task => task.payload)).toEqual([1])
+    expect(con.getBacklogs().map(task => task.payload)).toEqual([2, 3])
+    expect(con.getBacklogs().map(task => task.status)).toEqual(['waiting', 'waiting'])
 
-  const result = await p
-  expect(result).toEqual({ type: 'timeout in processing', elapsed_time: 30 })
-  expect(abortFn).toHaveBeenCalledWith('timeout')
-
-  // 确保底层的 receiver 之后跑完也不会影响状态
-  await vi.advanceTimersByTimeAsync(100)
-})
-
-test('超时动态调整：可以在任务执行中动态修改超时时间', async () => {
-  const abortFn = vi.fn()
-
-  const con = Conveyor(async (_, { abort_signal }) => {
-    abort_signal.receive(abortFn)
-    await sleep(1000)
+    gate.resolve(undefined)
+    expect(await first.getResult()).toEqual({ scene: 'done', return_value: 1 })
+    expect(await second.getResult()).toEqual({ scene: 'done', return_value: 2 })
+    expect(await third.getResult()).toEqual({ scene: 'done', return_value: 3 })
+    expect(order).toEqual([1, 2, 3])
   })
 
-  con.setProcessingTimeout(500) // 初始 500ms
+  test('scheduler pump 重入折叠：processor 内 send 不会死锁', async () => {
+    let nested: SentTask<ConveyorSendResult<number, never>> | undefined
 
-  const p = con.send(1)
+    const con = Conveyor(async (n: number) => {
+      if (n === 1) {
+        nested = con.send(2)
+      }
+      return n
+    })
+    con.setCapacity(1)
 
-  // 走了 200ms
-  await vi.advanceTimersByTimeAsync(200)
-  expect(abortFn).not.toHaveBeenCalled()
-
-  // 动态把超时缩短到 100ms（已经过了 200ms，所以应该立刻触发超时）
-  con.setProcessingTimeout(100)
-
-  // 推进 1ms 让微任务执行
-  await vi.advanceTimersByTimeAsync(1)
-
-  const result = await p
-  expect(result.type).toBe('timeout in processing')
-  expect(abortFn).toHaveBeenCalledWith('timeout')
-
-  // 确保底层跑完
-  await vi.advanceTimersByTimeAsync(1000)
-})
-
-// ============================================================================
-// 4. 生命周期与状态管理 (Retire & Destroy)
-// ============================================================================
-
-test('retireOne：从队列中精准退役任务', async () => {
-  const con = Conveyor(async () => { await sleep(100) })
-  con.setValve(1)
-
-  const p1 = con.send(1) // 正在执行
-  const p2 = con.send(2) // 排队中
-
-  const taskId2 = Conveyor.getTaskIDByPromise(p2)
-
-  expect(con.getTaskStatus(taskId2!)).toBe('in blacklogs')
-
-  const retireResult = con.retireOne(taskId2!)
-  expect(retireResult).toEqual({ scene: 'retired' })
-
-  const result2 = await p2
-  expect(result2).toEqual({ type: 'retired' })
-  expect(con.getTaskStatus(taskId2!)).toBe('retired')
-
-  await vi.advanceTimersByTimeAsync(100)
-  await p1
-})
-
-test('retireOne：退役正在执行的任务，触发 outside 中断', async () => {
-  const abortFn = vi.fn()
-  const con = Conveyor(async (_, { abort_signal }) => {
-    abort_signal.receive(abortFn)
-    await sleep(100)
+    const first = con.send(1)
+    expect(await first.getResult()).toEqual({ scene: 'done', return_value: 1 })
+    expect(nested).toBeDefined()
+    expect(await nested!.getResult()).toEqual({ scene: 'done', return_value: 2 })
+    expect(con.getBacklogs()).toEqual([])
+    expect(con.getProcessing()).toEqual([])
   })
 
-  const p = con.send(1)
-  await vi.advanceTimersByTimeAsync(10) // 让它开始执行
+  test('backlogs_limit 溢出返回 overflow，overflow handle 不可查询', async () => {
+    const con = Conveyor(async (n: number) => n)
+    con.setCapacity(0)
+    con.setBacklogsLimit(1)
 
-  const taskId = Conveyor.getTaskIDByPromise(p)
+    const first = con.send(1)
+    const overflow = con.send(2)
 
-  expect(con.getTaskStatus(taskId!)).toBe('in processing')
+    expect(overflow.getResult()).toBe(overflow.getResult())
+    expect(await overflow.getResult()).toEqual({ scene: 'overflow' })
+    expect(() => con.getTaskStatus(overflow.handle)).toThrow(ConveyorError)
+    expect(() => con.getResultByHandle(overflow.handle)).toThrow(ConveyorError)
+    expect(con.getBacklogs().map(task => task.payload)).toEqual([1])
+    expect(con.getProcessing()).toEqual([])
 
-  const retireResult = con.retireOne(taskId!)
-  expect(retireResult).toEqual({ scene: 'in processing' })
-  expect(abortFn).toHaveBeenCalledWith('outside')
-
-  // 注意：这里因为任务还在跑，按当前设计，它会跑完，但是结果被拦截。
-  // 如果你把上一版的 triggerDoneSignal 拿掉了，这里 p 会悬挂！
-  // 我建议在这里加上 triggerDoneSignal(taskId!, { type: 'retired' }) 以释放调用方。
-  // 在测试里暂时先推进时间。
-  await vi.advanceTimersByTimeAsync(100)
-})
-
-test('destroy：摧毁传送带，拒绝所有排队任务并抛出错误', async () => {
-  const con = Conveyor(async () => { await sleep(100) })
-
-  const p1 = con.send(1) // 处理中
-  const p2 = con.send(2) // 排队中
-
-  con.destroy()
-
-  // p2 因为还在排队，触发了 sig_destroyed 应该直接被 reject
-  await expect(p2).rejects.toThrow(ConveyorError)
-
-  // 销毁后再次 send 会直接抛错
-  await expect(() => con.send(3)).rejects.toThrow(ConveyorError)
-
-  await vi.advanceTimersByTimeAsync(100)
-  await p1 // 正在跑的任务依然会跑完
-})
-
-// ============================================================================
-// 5. 异常捕获
-// ============================================================================
-
-test('receiver 抛出异常返回 receiver_failure，不污染事件循环', async () => {
-  const sigFailure = vi.fn()
-  const presetError = new Error('boom')
-
-  const con = Conveyor(async () => {
-    throw presetError
+    con.setCapacity(1)
+    expect(await first.getResult()).toEqual({ scene: 'done', return_value: 1 })
   })
 
-  con.signals.sig_receiver_failure.receive(sigFailure)
+  test('setCapacity / setBacklogsLimit 参数校验', () => {
+    const con = Conveyor(async () => {})
 
-  const p = con.send(1)
-  const result = await p
+    expect(() => con.setCapacity(-1)).toThrow(RangeError)
+    expect(() => con.setCapacity(-1.5)).toThrow(RangeError)
+    expect(() => con.setCapacity(-Infinity)).toThrow(RangeError)
+    expect(() => con.setCapacity(1.5)).toThrow(RangeError)
+    expect(() => con.setCapacity(NaN)).toThrow(RangeError)
+    expect(() => con.setCapacity('1' as any)).toThrow(TypeError)
+    expect(() => con.setCapacity(0)).not.toThrow()
+    expect(() => con.setCapacity(Infinity)).not.toThrow()
 
-  expect(result.type).toBe('receiver_failure')
-  if (result.type === 'receiver_failure') {
-    expect(result.error).toBe(presetError)
-  }
-
-  expect(sigFailure).toHaveBeenCalledTimes(1)
-  expect(sigFailure.mock.calls[0][0].task_id).toBeDefined()
-  expect(sigFailure.mock.calls[0][0].error).toBe(presetError)
-})
-
-// ============================================================================
-// 6. 极限防御与分支覆盖 (Coverage 补全)
-// ============================================================================
-
-test('destroy 之后，所有 API 调用都会被 Guard 拦截', async () => {
-  const con = Conveyor(async () => {})
-  con.destroy()
-
-  // 测试所有被 WithDestroy 包裹的 API
-  expect(() => con.setValve(2)).toThrow(ConveyorError)
-  expect(() => con.setBacklogsLimit(10)).toThrow(ConveyorError)
-  expect(() => con.setWaitingTimeout(100)).toThrow(ConveyorError)
-  expect(() => con.setProcessingTimeout(100)).toThrow(ConveyorError)
-  expect(() => con.getBlacklogs()).toThrow(ConveyorError)
-  expect(() => con.getTaskStatus(Symbol('fake') as any)).toThrow(ConveyorError)
-  expect(() => con.retireOne(Symbol('fake') as any)).toThrow(ConveyorError)
-  expect(() => con.retireOneIgnoreProcessing(Symbol('fake') as any)).toThrow(ConveyorError)
-})
-
-test('getTaskStatus 查询不存在的任务会抛错', () => {
-  const con = Conveyor(async () => {})
-  const fakeId = Symbol('fake_id') as any
-  expect(() => con.getTaskStatus(fakeId)).toThrow(ConveyorError)
-})
-
-test('retireOneIgnoreProcessing 的各种场景', async () => {
-  const con = Conveyor(async () => { await sleep(100) })
-  con.setValve(1)
-
-  const fakeId = Symbol('fake_id') as any
-  expect(con.retireOneIgnoreProcessing(fakeId)).toEqual({ scene: 'not found' })
-
-  const p1 = con.send(1) // 正在执行
-  const p2 = con.send(2) // 排队中
-
-  const taskId1 = Conveyor.getTaskIDByPromise(p1)!
-  const taskId2 = Conveyor.getTaskIDByPromise(p2)!
-
-  // 忽略处理中：因为正在跑，所以找不到，直接返回 not found
-  expect(con.retireOneIgnoreProcessing(taskId1)).toEqual({ scene: 'not found' })
-
-  // 正常退役排队中的
-  expect(con.retireOneIgnoreProcessing(taskId2)).toEqual({ scene: 'retired' })
-  expect(await p2).toEqual({ type: 'retired' })
-
-  await vi.advanceTimersByTimeAsync(100)
-})
-
-test('Valve 设置为 0 时，任务会无限期挂起，直到调整 Valve', async () => {
-  const con = Conveyor(async () => { await sleep(10) })
-  con.setValve(0) // 关闭阀门
-
-  const p = con.send(1)
-
-  // 推进时间，任务不动
-  await vi.advanceTimersByTimeAsync(100)
-
-  // 检查状态
-  const taskId = Conveyor.getTaskIDByPromise(p)!
-  expect(con.getTaskStatus(taskId)).toBe('in blacklogs')
-
-  // 打开阀门
-  con.setValve(1)
-  await vi.advanceTimersByTimeAsync(10)
-  expect(await p).toEqual({ type: 'done', return_value: undefined })
-})
-
-test('Timer 动态缩减：当新的超时时间小于已经流逝的时间时，立刻触发超时', async () => {
-  const abortFn = vi.fn()
-  const con = Conveyor(async (_, { abort_signal }) => {
-    abort_signal.receive(abortFn)
-    await sleep(1000)
+    expect(() => con.setBacklogsLimit(-1)).toThrow(RangeError)
+    expect(() => con.setBacklogsLimit(-1.5)).toThrow(RangeError)
+    expect(() => con.setBacklogsLimit(-Infinity)).toThrow(RangeError)
+    expect(() => con.setBacklogsLimit(1.5)).toThrow(RangeError)
+    expect(() => con.setBacklogsLimit(NaN)).toThrow(RangeError)
+    expect(() => con.setBacklogsLimit('1' as any)).toThrow(TypeError)
+    expect(() => con.setBacklogsLimit(0)).not.toThrow()
+    expect(() => con.setBacklogsLimit(Infinity)).not.toThrow()
   })
 
-  con.setProcessingTimeout(500) // 初始 500ms
+  test('getState 覆盖 paused / controlled / swamped / in_paused', async () => {
+    const gate = deferred()
+    const con = Conveyor(async () => {
+      await gate.promise
+    })
 
-  const p = con.send(1)
+    expect(con.getState()).toBe('idle')
 
-  // 已经过了 200ms
-  await vi.advanceTimersByTimeAsync(200)
+    con.setCapacity(0)
+    expect(con.getState()).toBe('paused')
 
-  // 动态设为 100ms (已超时)
-  con.setProcessingTimeout(100)
+    const sent = con.send(1)
+    await nextMicrotask()
+    expect(con.getState()).toBe('paused')
 
-  // 推进 1ms 触发 Timer 内部的 Memo.watch 回调
-  await vi.advanceTimersByTimeAsync(1)
+    con.setCapacity(1)
+    await nextMicrotask()
+    expect(con.getState()).toBe('working/controlled')
 
-  expect(abortFn).toHaveBeenCalledWith('timeout')
-  expect(await p).toEqual({ type: 'timeout in processing', elapsed_time: 200 })
+    con.setCapacity(0)
+    expect(con.getState()).toBe('working/in_paused')
 
-  await vi.advanceTimersByTimeAsync(1000)
-})
+    con.setCapacity(1)
+    con.setBacklogsLimit(0)
+    expect(con.getState()).toBe('working/swamped')
 
-// ============================================================================
-// 7. 覆盖率极致补全 (Edge Cases for Coverage)
-// ============================================================================
-
-test('排队超时定时器触发时，任务如果已被移出队列，应当静默处理 (覆盖 rm_result === "not found" 分支)', async () => {
-  const con = Conveyor(async () => { await sleep(100) })
-  con.setValve(1)
-  con.setWaitingTimeout(50)
-
-  const p1 = con.send(1) // 正在跑
-  const p2 = con.send(2) // 排队
-
-  // 让 p1 开始执行，p2 继续排队
-  await vi.advanceTimersByTimeAsync(10)
-
-  // 手动用 retireOne 干掉 p2
-  const taskId2 = Conveyor.getTaskIDByPromise(p2)!
-  con.retireOne(taskId2)
-
-  // 强行快进 50ms，此时 p2 已经不在队列，它的 waitingTimer 应该触发并走 else 分支
-  await vi.advanceTimersByTimeAsync(50)
-
-  // 确保 p1 能跑完
-  await vi.advanceTimersByTimeAsync(100)
-  await p1
-})
-
-test('当 Queue 为空且触发 startProcessing 时，应直接返回 (覆盖 tasks.length === 0 分支)', async () => {
-  // 这里利用一个已经执行完毕的空 Conveyor
-  const con = Conveyor(async () => {})
-  const p = con.send(1)
-  await p // 跑完
-
-  // 此时队列为空，再次设置 valve 会触发 startProcessing
-  con.setValve(2)
-  expect(true).toBe(true) // 只要不报错就证明安全退出了
-})
-
-test('destroy 时，已经在 processing 的任务不应被排队阶段遗留的 watcher 误杀', async () => {
-  const con = Conveyor(async () => { await sleep(100) })
-
-  const p1 = con.send(1)
-
-  // 推进时间，让 p1 进入 processing
-  await vi.advanceTimersByTimeAsync(10)
-
-  // 此时调用 destroy，p1 的状态是 processing
-  con.destroy()
-
-  // 确保 p1 不会被 reject（或者如果你设计为会被中断，则抓住它）
-  // 在之前的修复中，我们通过 sym_hook 移除了排队阶段的 watcher，所以它应该继续跑完
-  await vi.advanceTimersByTimeAsync(100)
-
-  // 这个 expect 可以确保它没有抛出 Unhandled Rejection
-  const result = await p1
-  expect(result.type).toBe('done')
-})
-
-test('Timer 的 set 与 unset 边界，以及动态调整的兜底', async () => {
-  // 覆盖 setTimeoutWrap 中 time !== 0 的 'set' 分支和 unset 分支
-  const con = Conveyor(async () => {})
-
-  // 测 unset
-  con.setWaitingTimeout(0)
-  const p1 = con.send(1)
-  await vi.advanceTimersByTimeAsync(1)
-  await p1
-
-  con.setValve(0)
-
-  // 测 set + 动态调小
-  con.setWaitingTimeout(100)
-  const p2 = con.send(2)
-  await vi.advanceTimersByTimeAsync(10)
-  con.setWaitingTimeout(5) // 动态调小，触发 Timer 的 else 分支 (立刻超时)
-  await vi.advanceTimersByTimeAsync(1)
-
-  const r2 = await p2
-  // 由于它还没开始跑，它应该超时
-  expect(r2.type).toBe('timeout in waiting')
-})
-
-// ============================================================================
-// 8. 覆盖率死角打击 (Coverage 100%)
-// ============================================================================
-
-test('Valve 设置非法的并发值会触发校验报错', () => {
-  const con = Conveyor(async () => {})
-
-  // 覆盖 v < 0 的分支
-  expect(() => con.setValve(-1)).toThrow(RangeError)
-
-  // 覆盖 !Number.isInteger(v) 且 !== Infinity 的分支
-  expect(() => con.setValve(1.5)).toThrow(TypeError)
-})
-
-test('超时之后，底层的 receiver 才报错，应被拦截且不污染状态', async () => {
-  const con = Conveyor(async () => {
-    await sleep(100)
-    // 👇 修改点：用 return Promise.reject 代替 throw
-    return Promise.reject(new Error('延迟的异常'))
+    gate.resolve(undefined)
+    expect(await sent.getResult()).toEqual({ scene: 'done', return_value: undefined })
+    expect(con.getState()).toBe('idle')
   })
 
-  con.setProcessingTimeout(50)
+  test('retireOne waiting：默认 cause，processor 不执行', async () => {
+    let calls = 0
+    const con = Conveyor(async (n: number) => {
+      calls += 1
+      return n
+    })
+    con.setCapacity(0)
 
-  const p = con.send(1)
+    const sent = con.send(1)
+    expect(con.getTaskStatus(sent.handle)).toBe('waiting')
+    expect(con.retireOne(sent.handle)).toEqual({ scene: 'retired' })
+    expect(await sent.getResult()).toEqual({
+      scene: 'retired/in_waiting',
+      cause: 'default',
+    })
+    expect(con.getTaskStatus(sent.handle)).toBe('retired/in_waiting')
+    expect(con.getBacklogs()).toEqual([])
+    expect(calls).toBe(0)
+    expect(con.retireOne(sent.handle)).toEqual({ scene: 'not_found' })
+  })
 
-  await vi.advanceTimersByTimeAsync(50)
-  const res = await p
-  expect(res.type).toBe('timeout in processing')
+  test('retireOne processing：释放槽位、触发 retire_signal、结果与 cause 正确', async () => {
+    const started = deferred()
+    const gate = deferred()
+    const finished = deferred()
+    let received_cause: string | undefined
+    let cause_after = undefined as string | undefined
 
-  await vi.advanceTimersByTimeAsync(100)
-  expect(con.getTaskStatus(Conveyor.getTaskIDByPromise(p)!)).toBe('timeout in processing')
-})
+    const con = Conveyor<number, number, 'timeout' | 'outside'>(
+      async (n, { retire_signal }) => {
+        retire_signal.receive(cause => {
+          received_cause = cause
+        })
+        started.resolve(undefined)
+        await gate.promise
+        cause_after = retire_signal.getCause()
+        finished.resolve(undefined)
+        return n
+      },
+    )
+    con.setCapacity(1)
 
-test('Timer 动态延长超时时间，覆盖重新挂载 setTimeout 的分支', async () => {
-  // 👇 修改点：p1 拉长到 500ms
-  const con = Conveyor(async () => { await sleep(500) })
-  con.setValve(1)
-  con.setWaitingTimeout(50)
+    const sent = con.send(1)
+    await started.promise
+    expect(con.getTaskStatus(sent.handle)).toBe('processing')
 
-  const p1 = con.send(1)
-  const p2 = con.send(2)
+    expect(con.retireOne(sent.handle, { cause: 'timeout' })).toEqual({
+      scene: 'in_processing',
+    })
+    expect(received_cause).toBe('timeout')
+    expect(con.getProcessing()).toEqual([])
+    expect(await sent.getResult()).toEqual({
+      scene: 'retired/in_processing',
+      cause: 'timeout',
+    })
 
-  await vi.advanceTimersByTimeAsync(10)
-  con.setWaitingTimeout(100)
+    gate.resolve(undefined)
+    await finished.promise
+    expect(cause_after).toBe('timeout')
+    expect(con.getTaskStatus(sent.handle)).toBe('retired/in_processing')
+  })
 
-  await vi.advanceTimersByTimeAsync(50)
-  await vi.advanceTimersByTimeAsync(50)
+  test('RetireSignal.getCause 在晚订阅时仍保留 cause', async () => {
+    const started = deferred()
+    const gate = deferred()
+    const finished = deferred()
+    let cause_after: string | undefined
+    let late_receive_called = false
 
-  const r2 = await p2
-  expect(r2.type).toBe('timeout in waiting')
+    const con = Conveyor<number, number, 'timeout'>(
+      async (n, { retire_signal }) => {
+        started.resolve(undefined)
+        await gate.promise
+        cause_after = retire_signal.getCause()
+        retire_signal.receive(() => {
+          late_receive_called = true
+        })
+        finished.resolve(undefined)
+        return n
+      },
+    )
+    con.setCapacity(1)
 
-  await vi.advanceTimersByTimeAsync(500)
-})
+    const sent = con.send(1)
+    await started.promise
+    con.retireOne(sent.handle, { cause: 'timeout' })
 
-test('setValve的参数检查', () => {
-  const con = Conveyor(async () => {})
+    expect(await sent.getResult()).toEqual({
+      scene: 'retired/in_processing',
+      cause: 'timeout',
+    })
 
-  expect(() => con.setValve(1.1)).throw()
+    gate.resolve(undefined)
+    await finished.promise
+    expect(cause_after).toBe('timeout')
+    expect(late_receive_called).toBe(false)
+  })
+
+  test('retire_signal handler 抛错时 console.warn，结果仍结算', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const started = deferred()
+    const gate = deferred()
+    const finished = deferred()
+    const error = new Error('retire handler failed')
+    let handler_calls = 0
+
+    const con = Conveyor(async (n: number, { retire_signal }) => {
+      retire_signal.receive(() => {
+        handler_calls += 1
+        throw error
+      })
+      started.resolve(undefined)
+      await gate.promise
+      finished.resolve(undefined)
+      return n
+    })
+    con.setCapacity(1)
+
+    const sent = con.send(1)
+    await started.promise
+    con.retireOne(sent.handle)
+
+    expect(await sent.getResult()).toEqual({
+      scene: 'retired/in_processing',
+      cause: 'default',
+    })
+    expect(warn).toHaveBeenCalledWith('Conveyor retire_signal handler failed:', error)
+    expect(handler_calls).toBe(1)
+
+    gate.resolve(undefined)
+    await finished.promise
+    await nextMicrotask()
+    expect(handler_calls).toBe(1)
+  })
+
+  test('processor 在 retire 后才 reject，不覆盖 retired 结果', async () => {
+    const started = deferred()
+    const gate = deferred()
+    const finished = deferred()
+    const error = new Error('late failure')
+
+    const con = Conveyor(async () => {
+      started.resolve(undefined)
+      await gate.promise
+      finished.resolve(undefined)
+      throw error
+    })
+    con.setCapacity(1)
+
+    const sent = con.send(1)
+    await started.promise
+    con.retireOne(sent.handle)
+    expect(await sent.getResult()).toEqual({
+      scene: 'retired/in_processing',
+      cause: 'default',
+    })
+
+    gate.resolve(undefined)
+    await finished.promise
+    await nextMicrotask()
+
+    expect(con.getTaskStatus(sent.handle)).toBe('retired/in_processing')
+  })
+
+  test('retireOneIgnoreProcessing 只处理 waiting', async () => {
+    {
+      const con = Conveyor(async (n: number) => n)
+      con.setCapacity(0)
+      const sent = con.send(1)
+      expect(con.retireOneIgnoreProcessing(sent.handle)).toEqual({ scene: 'retired' })
+      expect(await sent.getResult()).toEqual({
+        scene: 'retired/in_waiting',
+        cause: 'default',
+      })
+    }
+
+    {
+      const started = deferred()
+      const gate = deferred()
+      const con = Conveyor(async (n: number) => {
+        started.resolve(undefined)
+        await gate.promise
+        return n
+      })
+      con.setCapacity(1)
+      const sent = con.send(1)
+      await started.promise
+
+      expect(con.retireOneIgnoreProcessing(sent.handle)).toEqual({ scene: 'not_found' })
+      expect(con.getTaskStatus(sent.handle)).toBe('processing')
+      expect(con.retireOne(sent.handle)).toEqual({ scene: 'in_processing' })
+      expect(await sent.getResult()).toEqual({
+        scene: 'retired/in_processing',
+        cause: 'default',
+      })
+
+      gate.resolve(undefined)
+    }
+  })
+
+  test('cleanupConveyor 清理 waiting 与 processing，且可重复调用', async () => {
+    const started = deferred()
+    const gate = deferred()
+    const finished = deferred()
+    const con = Conveyor<number, number, 'shutdown'>(
+      async (n, { retire_signal }) => {
+        if (n === 1) {
+          retire_signal.receive(() => {})
+          started.resolve(undefined)
+          await gate.promise
+          finished.resolve(undefined)
+        }
+        return n
+      },
+    )
+    con.setCapacity(1)
+
+    const first = con.send(1)
+    await started.promise
+    const second = con.send(2)
+
+    cleanupConveyor(con, 'shutdown')
+
+    expect(await first.getResult()).toEqual({
+      scene: 'retired/in_processing',
+      cause: 'shutdown',
+    })
+    expect(await second.getResult()).toEqual({
+      scene: 'retired/in_waiting',
+      cause: 'shutdown',
+    })
+    expect(con.getBacklogs()).toEqual([])
+    expect(con.getProcessing()).toEqual([])
+    expect(con.getState()).toBe('paused')
+    expect(con.getTaskStatus(first.handle)).toBe('retired/in_processing')
+    expect(con.getTaskStatus(second.handle)).toBe('retired/in_waiting')
+
+    expect(() => cleanupConveyor(con, 'shutdown')).not.toThrow()
+
+    gate.resolve(undefined)
+    await finished.promise
+  })
+
+  test('backlogsSorting 直接改变 getBacklogs 顺序，且不自动启动', async () => {
+    const order: number[] = []
+    const con = Conveyor(async (n: number) => {
+      order.push(n)
+      return n
+    })
+    con.setCapacity(0)
+
+    const first = con.send(1)
+    const second = con.send(2)
+    const third = con.send(3)
+
+    con.backlogsSorting(current => (
+      [...current].sort((a, b) => (b.payload as number) - (a.payload as number))
+    ))
+
+    expect(con.getBacklogs().map(task => task.payload)).toEqual([3, 2, 1])
+    expect(order).toEqual([])
+    expect(con.getState()).toBe('paused')
+
+    con.setCapacity(1)
+    expect(await first.getResult()).toEqual({ scene: 'done', return_value: 1 })
+    expect(await second.getResult()).toEqual({ scene: 'done', return_value: 2 })
+    expect(await third.getResult()).toEqual({ scene: 'done', return_value: 3 })
+    expect(order).toEqual([3, 2, 1])
+  })
+
+  test('backlogsSorting 非法排列同步抛错，且不改变顺序', async () => {
+    const con = Conveyor(async (n: number) => n)
+    con.setCapacity(0)
+    const first = con.send(1)
+    const second = con.send(2)
+    const before = con.getBacklogs().map(task => task.payload)
+    const current = con.getBacklogs()
+    const foreign: Task<number> = {
+      handle: {} as TaskHandle,
+      payload: 99,
+      status: 'waiting',
+    }
+
+    expect(() => con.backlogsSorting(() => current.slice(0, 1))).toThrow(ConveyorError)
+    expect(() => con.backlogsSorting(() => [current[0], current[0]])).toThrow(ConveyorError)
+    expect(() => con.backlogsSorting(() => [foreign, current[0]])).toThrow(ConveyorError)
+    expect(() => con.backlogsSorting(() => {
+      throw new Error('sorter failed')
+    })).toThrow('sorter failed')
+
+    expect(con.getBacklogs().map(task => task.payload)).toEqual(before)
+
+    con.backlogsSorting(current => [...current].reverse())
+    expect(con.getBacklogs().map(task => task.payload)).toEqual([2, 1])
+
+    con.setCapacity(1)
+    await Promise.all([first.getResult(), second.getResult()])
+  })
+
+  test('backlogsSorting 内允许读方法，拒绝写方法与嵌套排序', async () => {
+    const con = Conveyor(async (n: number) => n)
+    con.setCapacity(0)
+    const first = con.send(1)
+    const second = con.send(2)
+    const current = con.getBacklogs()
+
+    con.backlogsSorting(tasks => {
+      expect(con.getBacklogs().map(task => task.payload)).toEqual([1, 2])
+      expect(con.getProcessing()).toEqual([])
+      expect(con.getTaskStatus(tasks[0].handle)).toBe('waiting')
+      expect(con.getState()).toBe('paused')
+      return tasks
+    })
+
+    const attempts: Array<() => void> = [
+      () => { con.send(3) },
+      () => { con.setCapacity(1) },
+      () => { con.setBacklogsLimit(3) },
+      () => { con.retireOne(current[0].handle) },
+      () => { con.retireOneIgnoreProcessing(current[0].handle) },
+      () => { con.backlogsSorting(tasks => tasks) },
+    ]
+
+    for (const attempt of attempts) {
+      expect(() => con.backlogsSorting(tasks => {
+        attempt()
+        return tasks
+      })).toThrow(ConveyorError)
+    }
+
+    expect(con.getBacklogs().map(task => task.payload)).toEqual([1, 2])
+    con.setCapacity(1)
+    await Promise.all([first.getResult(), second.getResult()])
+  })
+
+  test('排序后新 send 追加尾部；sorter 返回数组后续修改不影响内部顺序', async () => {
+    const con = Conveyor(async (n: number) => n)
+    con.setCapacity(0)
+    const first = con.send(1)
+    const second = con.send(2)
+    let kept: Task<number>[] = []
+
+    con.backlogsSorting(current => {
+      kept = [...current].reverse()
+      return kept
+    })
+    expect(con.getBacklogs().map(task => task.payload)).toEqual([2, 1])
+
+    kept.reverse()
+    expect(con.getBacklogs().map(task => task.payload)).toEqual([2, 1])
+
+    const third = con.send(3)
+    expect(con.getBacklogs().map(task => task.payload)).toEqual([2, 1, 3])
+
+    con.setCapacity(1)
+    await Promise.all([
+      first.getResult(),
+      second.getResult(),
+      third.getResult(),
+    ])
+  })
+
+  test('空 backlogs 调用 backlogsSorting 不执行 sorter', () => {
+    const con = Conveyor(async () => {})
+    let called = false
+
+    con.backlogsSorting(() => {
+      called = true
+      return []
+    })
+
+    expect(called).toBe(false)
+  })
+
+  test('processor 失败转为 processor_failure，后续任务仍可执行', async () => {
+    const error = new Error('processor failed')
+    const con = Conveyor(async (n: number) => {
+      if (n === 1) throw error
+      return n
+    })
+    con.setCapacity(1)
+
+    const first = con.send(1)
+    const second = con.send(2)
+
+    expect(await first.getResult()).toEqual({
+      scene: 'processor_failure',
+      error,
+    })
+    expect(await second.getResult()).toEqual({ scene: 'done', return_value: 2 })
+    expect(con.getTaskStatus(first.handle)).toBe('failure')
+    expect(con.getTaskStatus(second.handle)).toBe('done')
+  })
+
+  test('processor 同步抛错也转为 processor_failure', async () => {
+    const error = new Error('sync failure')
+    const con = Conveyor<number, void>(() => {
+      throw error
+    })
+    const sent = con.send(1)
+
+    expect(await sent.getResult()).toEqual({
+      scene: 'processor_failure',
+      error,
+    })
+    expect(con.getTaskStatus(sent.handle)).toBe('failure')
+  })
+
+  test('未知 task handle 查询抛 ConveyorError', () => {
+    const con = Conveyor(async (n: number) => n)
+    expect(() => con.getTaskStatus({} as TaskHandle)).toThrow(ConveyorError)
+    expect(() => con.getResultByHandle({} as TaskHandle)).toThrow(ConveyorError)
+  })
+
+  test('自定义 RetireCause 的类型贯穿结果、信号与 retireOne', async () => {
+    const cause_default: RetireCauseOf<'timeout'> = 'default'
+    const cause_custom: RetireCauseOf<'timeout'> = 'timeout'
+    const sorter: BacklogsSorter<number> = current => current
+
+    let signal_ref: RetireSignal<RetireCauseOf<'timeout'>> | undefined
+    const con: ConveyorInstance<number, number, 'timeout'> = Conveyor<
+      number,
+      number,
+      'timeout'
+    >(async (n, { retire_signal }) => {
+      signal_ref = retire_signal
+      return n
+    })
+
+    expect(cause_default).toBe('default')
+    expect(cause_custom).toBe('timeout')
+    expect(sorter([])).toEqual([])
+
+    con.setCapacity(0)
+    const sent: SentTask<ConveyorSendResult<number, 'timeout'>> = con.send(1)
+
+    expect(con.retireOne(sent.handle, { cause: 'timeout' })).toEqual({ scene: 'retired' })
+    expect(await sent.getResult()).toEqual({
+      scene: 'retired/in_waiting',
+      cause: 'timeout',
+    })
+
+    con.setCapacity(1)
+    const running = con.send(2)
+    await nextMicrotask()
+    expect(signal_ref).toBeTypeOf('object')
+    expect(await running.getResult()).toEqual({ scene: 'done', return_value: 2 })
+  })
+  test('processor 收到相同 handle，初始 retire_signal 没有 cause', async () => {
+    let seen_handle: TaskHandle | undefined
+    let initial_cause: string | undefined = 'unset'
+
+    const con = Conveyor(async (n: number, { handle, retire_signal }) => {
+      seen_handle = handle
+      initial_cause = retire_signal.getCause()
+      return n
+    })
+    const sent = con.send(1)
+    await sent.getResult()
+
+    expect(seen_handle).toBe(sent.handle)
+    expect(initial_cause).toBeUndefined()
+  })
+
+  test('默认 capacity 为 1，backlogs 默认可无限排队', async () => {
+    const gate = deferred()
+    const con = Conveyor(async () => {
+      await gate.promise
+    })
+
+    const tasks = Array.from({ length: 5 }, () => con.send(1))
+    await nextMicrotask()
+
+    expect(con.getProcessing()).toHaveLength(1)
+    expect(con.getBacklogs()).toHaveLength(4)
+
+    gate.resolve(undefined)
+    await Promise.all(tasks.map(sent => sent.getResult()))
+  })
+
+  test('capacity 限制并发峰值', async () => {
+    const gate = deferred()
+    let active = 0
+    let max_active = 0
+
+    const con = Conveyor(async () => {
+      active += 1
+      max_active = Math.max(max_active, active)
+      await gate.promise
+      active -= 1
+    })
+    con.setCapacity(2)
+
+    const tasks = Array.from({ length: 4 }, () => con.send(1))
+    await nextMicrotask()
+
+    expect(active).toBe(2)
+    expect(max_active).toBe(2)
+
+    gate.resolve(undefined)
+    await Promise.all(tasks.map(sent => sent.getResult()))
+    expect(max_active).toBe(2)
+  })
+
+  test('setCapacity(Infinity) 立即启动全部积压任务', async () => {
+    const gate = deferred()
+    let active = 0
+    let max_active = 0
+
+    const con = Conveyor(async () => {
+      active += 1
+      max_active = Math.max(max_active, active)
+      await gate.promise
+      active -= 1
+    })
+    con.setCapacity(0)
+
+    const tasks = Array.from({ length: 5 }, () => con.send(1))
+    con.setCapacity(Infinity)
+    await nextMicrotask()
+
+    expect(active).toBe(5)
+    expect(max_active).toBe(5)
+
+    gate.resolve(undefined)
+    await Promise.all(tasks.map(sent => sent.getResult()))
+    expect(max_active).toBe(5)
+  })
+
+  test('运行中扩容补位，缩容不打断执行中任务', async () => {
+    const gates = Array.from({ length: 4 }, () => deferred())
+    const started: number[] = []
+
+    const con = Conveyor(async (n: number) => {
+      started.push(n)
+      await gates[n - 1].promise
+      return n
+    })
+
+    con.setCapacity(1)
+    const tasks = [1, 2, 3, 4].map(n => con.send(n))
+    await nextMicrotask()
+    expect(started).toEqual([1])
+
+    con.setCapacity(3)
+    expect(started).toEqual([1, 2, 3])
+
+    con.setCapacity(1)
+    expect(started).toEqual([1, 2, 3])
+
+    gates[0].resolve(undefined)
+    await tasks[0].getResult()
+    expect(started).toEqual([1, 2, 3])
+
+    gates[1].resolve(undefined)
+    await tasks[1].getResult()
+    expect(started).toEqual([1, 2, 3])
+
+    gates[2].resolve(undefined)
+    await tasks[2].getResult()
+    expect(started).toEqual([1, 2, 3, 4])
+
+    gates[3].resolve(undefined)
+    expect(await tasks[3].getResult()).toEqual({ scene: 'done', return_value: 4 })
+  })
+
+  test('retire processing 先释放工位并同步补位，retire_signal 看到已 retired', async () => {
+    const started = deferred()
+    const gate = deferred()
+    const finished = deferred()
+    let seen_processing: number[] | undefined
+    let seen_status: TaskStatus | undefined
+
+    const con = Conveyor(async (n: number, { handle, retire_signal }) => {
+      if (n === 1) {
+        retire_signal.receive(() => {
+          seen_processing = con.getProcessing().map(task => task.payload)
+          seen_status = con.getTaskStatus(handle)
+        })
+        started.resolve(undefined)
+        await gate.promise
+        finished.resolve(undefined)
+      }
+      return n
+    })
+    con.setCapacity(1)
+
+    const first = con.send(1)
+    await started.promise
+    const second = con.send(2)
+
+    expect(con.retireOne(first.handle)).toEqual({ scene: 'in_processing' })
+    expect(seen_processing).toEqual([])
+    expect(seen_status).toBe('retired/in_processing')
+    expect(con.getProcessing().map(task => task.payload)).toEqual([2])
+    expect(await first.getResult()).toEqual({
+      scene: 'retired/in_processing',
+      cause: 'default',
+    })
+    expect(await second.getResult()).toEqual({ scene: 'done', return_value: 2 })
+
+    gate.resolve(undefined)
+    await finished.promise
+  })
+
+  test('有任务处理中时排序只影响 waiting，槽位释放后按新顺序启动', async () => {
+    const gate = deferred()
+    const started: number[] = []
+
+    const con = Conveyor(async (n: number) => {
+      started.push(n)
+      if (n === 1) await gate.promise
+      return n
+    })
+    con.setCapacity(1)
+
+    const first = con.send(1)
+    await nextMicrotask()
+    const second = con.send(2)
+    const third = con.send(3)
+
+    con.backlogsSorting(current => [...current].reverse())
+
+    expect(con.getProcessing().map(task => task.payload)).toEqual([1])
+    expect(con.getBacklogs().map(task => task.payload)).toEqual([3, 2])
+
+    gate.resolve(undefined)
+    expect(await first.getResult()).toEqual({ scene: 'done', return_value: 1 })
+    expect(await second.getResult()).toEqual({ scene: 'done', return_value: 2 })
+    expect(await third.getResult()).toEqual({ scene: 'done', return_value: 3 })
+    expect(started).toEqual([1, 3, 2])
+  })
+
+  test('cleanupConveyor 默认 cause，空实例可调用，之后 send 仍会排队', async () => {
+    const con = Conveyor(async (n: number) => n)
+
+    cleanupConveyor(con)
+    expect(con.getState()).toBe('paused')
+
+    con.setCapacity(0)
+    const waiting = con.send(1)
+    cleanupConveyor(con)
+    expect(await waiting.getResult()).toEqual({
+      scene: 'retired/in_waiting',
+      cause: 'default',
+    })
+    expect(con.getState()).toBe('paused')
+
+    const future = con.send(2)
+    expect(con.getTaskStatus(future.handle)).toBe('waiting')
+
+    con.setCapacity(1)
+    expect(await future.getResult()).toEqual({ scene: 'done', return_value: 2 })
+  })
+
+  test('retireOne 对未知与终态任务返回 not_found', async () => {
+    const con = Conveyor(async (n: number) => n)
+    const unknown = {} as TaskHandle
+
+    expect(con.retireOne(unknown)).toEqual({ scene: 'not_found' })
+    expect(con.retireOneIgnoreProcessing(unknown)).toEqual({ scene: 'not_found' })
+
+    con.setCapacity(1)
+    const sent = con.send(1)
+    await sent.getResult()
+
+    expect(con.retireOne(sent.handle)).toEqual({ scene: 'not_found' })
+    expect(con.retireOneIgnoreProcessing(sent.handle)).toEqual({ scene: 'not_found' })
+  })
+
+  test('backlogs_limit 只统计 waiting，processing 不占积压名额', async () => {
+    const gate = deferred()
+    const con = Conveyor(async (n: number) => {
+      if (n === 1) await gate.promise
+      return n
+    })
+    con.setCapacity(1)
+    con.setBacklogsLimit(1)
+
+    const first = con.send(1)
+    await nextMicrotask()
+    const second = con.send(2)
+    const overflow = con.send(3)
+
+    expect(await overflow.getResult()).toEqual({ scene: 'overflow' })
+    expect(con.getBacklogs().map(task => task.payload)).toEqual([2])
+    expect(con.getState()).toBe('working/swamped')
+
+    gate.resolve(undefined)
+    await first.getResult()
+    await second.getResult()
+  })
+
+  test('capacity 3 下 50 个任务按 send 顺序出队并全部完成', async () => {
+    const started: number[] = []
+    const con = Conveyor(async (n: number) => {
+      started.push(n)
+      return n
+    })
+    con.setCapacity(3)
+
+    const tasks = Array.from({ length: 50 }, (_, i) => con.send(i))
+    const results = await Promise.all(tasks.map(sent => sent.getResult()))
+
+    expect(started).toEqual(Array.from({ length: 50 }, (_, i) => i))
+    expect(results).toEqual(
+      Array.from({ length: 50 }, (_, i) => ({ scene: 'done', return_value: i })),
+    )
+    expect(con.getBacklogs()).toEqual([])
+    expect(con.getProcessing()).toEqual([])
+    expect(con.getState()).toBe('idle')
+  })
+
+  test('processor 内同步 setCapacity + send 的重入不会超发', async () => {
+    const gate = deferred()
+    const started: number[] = []
+    const nested: Array<SentTask<ConveyorSendResult<void, never>>> = []
+    let active = 0
+    let max_active = 0
+
+    const con = Conveyor<number, void>(async (n) => {
+      started.push(n)
+      active += 1
+      max_active = Math.max(max_active, active)
+
+      if (n === 1) {
+        con.setCapacity(2)
+        nested.push(con.send(2))
+        nested.push(con.send(3))
+      }
+
+      await gate.promise
+      active -= 1
+    })
+    con.setCapacity(1)
+
+    const first = con.send(1)
+    expect(started).toEqual([1, 2])
+    expect(con.getProcessing().map(task => task.payload)).toEqual([1, 2])
+    expect(con.getBacklogs().map(task => task.payload)).toEqual([3])
+
+    gate.resolve(undefined)
+    await first.getResult()
+    await Promise.all(nested.map(sent => sent.getResult()))
+
+    expect(started).toEqual([1, 2, 3])
+    expect(max_active).toBe(2)
+  })
+
+  test('send 返回前同步启动 processor', async () => {
+    const called: number[] = []
+    const con = Conveyor(async (n: number) => {
+      called.push(n)
+      return n
+    })
+
+    const sent = con.send(1)
+    expect(called).toEqual([1])
+    expect(con.getProcessing().map(task => task.payload)).toEqual([1])
+
+    await sent.getResult()
+  })
+
+  test('Task 视图冻结，查询数组是副本', async () => {
+    const gate = deferred()
+    const con = Conveyor(async () => {
+      await gate.promise
+    })
+    con.setCapacity(0)
+
+    const sent = con.send(1)
+    const backlogs = con.getBacklogs()
+
+    expect(backlogs).toHaveLength(1)
+    expect(Object.isFrozen(backlogs[0])).toBe(true)
+
+    backlogs.pop()
+    expect(con.getBacklogs()).toHaveLength(1)
+    expect(con.getBacklogs()[0].status).toBe('waiting')
+
+    con.setCapacity(1)
+    gate.resolve(undefined)
+    await sent.getResult()
+  })
+
 })

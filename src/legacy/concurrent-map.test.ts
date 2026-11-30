@@ -3,8 +3,8 @@
 
 import { vi } from 'vitest'
 import { concurrentMap } from './concurrent-map'
-import { nextTick } from './next-tick'
-import { timeout } from './timeout'
+import { nextMicrotask } from '../next-microtask'
+import { timeout } from '../timeout'
 
 test('concurrentMap', async () => {
   const data = 'abcdefghi'.split('')
@@ -46,7 +46,7 @@ test('concurrentMap(big list length)', async () => {
   async function test(data_length: number, concurrent_count: number) {
     const data = Array.from(Array(data_length)).map((_, idx) => idx)
     const new_data = await concurrentMap(concurrent_count, data, async (item, idx) => {
-      await nextTick()
+      await nextMicrotask()
       return idx
     })
     for (let i = 0; i < new_data.length; ++ i) {

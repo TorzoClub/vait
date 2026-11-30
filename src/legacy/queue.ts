@@ -1,9 +1,9 @@
-import { Memo, MemoGetter, MemoSetter } from '../memo'
-import { OutterPromise } from '../outter-promise'
-import { removeByItem } from '../utils'
-import { nextTick } from '../next-tick'
+import { Memo, MemoGetter, MemoSetter } from './memo'
+import { OuterPromise } from '../outer-promise'
+import { removeByItem } from '../internal/utils'
+import { nextMicrotask } from '../next-microtask'
 import { Signal } from '../signal'
-import { concurrency } from '../concurrency'
+import { concurrency } from './concurrency'
 
 export class QueueError extends Error {}
 
@@ -123,7 +123,7 @@ export function Queue<S extends void | QueueSignal>(signal?: S) {
 
   function startProcessing() {
     return (
-      nextTick().then(() => (
+      nextMicrotask().then(() => (
         concurrency(
           concurrencyValve,
           QueueTaskIterator(),
@@ -188,7 +188,7 @@ export function runTask<
   payload: P | TaskFunction<R>,
   taskFunc?: TaskFunction<R>,
 ): Promise<R> {
-  const [resolve, reject, promise] = OutterPromise<R>()
+  const [resolve, reject, promise] = OuterPromise<R>()
 
   if (queue.setPayload !== undefined) {
     queue.setPayload(taskFunc as TaskFunction<R>, payload as P)

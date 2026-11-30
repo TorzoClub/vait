@@ -1,6 +1,6 @@
 import { Memo, WithValidating } from './memo'
-import { nextTick } from './next-tick';
-import { Wait } from './wait'
+import { nextMicrotask } from '../next-microtask';
+import { Wait } from '../wait'
 
 const NONE_ERROR = Symbol('NONE_ERROR')
 
@@ -63,7 +63,7 @@ function concurrencyWithValve<T>(
   const [ waiting, done ] = Wait()
   let result: IteratorResult<T, void>
   const cancelWatch = Memo.watch(valve.memo, () => {
-    nextTick().then(run)
+    nextMicrotask().then(run)
   })
 
   function after() {
