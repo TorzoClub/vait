@@ -72,15 +72,21 @@ export type RetireSignal<C extends string> = Signal<C> & Readonly<{
   getCause(): C | undefined
 }>
 
-export type ProcessorOptions<C extends string> = Readonly<{
+export type ProcessorOptions<
+  Payload,
+  C extends string,
+> = Readonly<{
   handle: TaskHandle
   retire_signal: RetireSignal<RetireCauseOf<C>>
   retireThis: RetireThis<C>
+  getResultByHandle(
+    handle: TaskHandle,
+  ): Promise<ConveyorSendResult<unknown, C>>
 }>
 
 export type Processor<Payload, ProcessorReturn, C extends string> = (
   payload: Payload,
-  options: ProcessorOptions<C>,
+  options: ProcessorOptions<Payload, C>,
 ) => Promise<ProcessorReturn>
 
 export type BacklogsSorter<Payload> = (
@@ -101,6 +107,9 @@ export type ConveyorInstance<
   getBacklogs(): Task<Payload>[]
   getProcessing(): Task<Payload>[]
   getTaskStatus(handle: TaskHandle): TaskStatus
+  getResultByHandle(
+    handle: TaskHandle,
+  ): Promise<ConveyorSendResult<ProcessorReturn, C>>
 
   retireOne(handle: TaskHandle, opts?: { cause?: RetireCauseOf<C> }): RetireResult
   retireOneIgnoreProcessing(
@@ -127,6 +136,7 @@ type InternalTask<Payload, ProcessorReturn, C extends string> = Readonly<{
   retire_signal: RetireSignal<RetireCauseOf<C>>
   retire_cause: Reference<RetireCauseOf<C> | undefined>
   resolve_result: (result: ConveyorSendResult<ProcessorReturn, C>) => void
+  getResult(): Promise<ConveyorSendResult<ProcessorReturn, C>>
 }>
 
 type ProcessorSettlement<ProcessorReturn, C extends string> = Extract<
@@ -309,6 +319,7 @@ export function Conveyor<
           handle: task.handle,
           retire_signal: task.retire_signal,
           retireThis: (opts) => retireOneBy(task.handle, normalizeRetireOptions(opts)),
+          getResultByHandle: (target_handle) => getTask(target_handle).getResult(),
         }),
       )
     } catch (error) {
@@ -439,6 +450,7 @@ export function Conveyor<
       ConveyorSendResult<ProcessorReturn, C>
     >()
     const retire_signal = createRetireSignal<RetireCauseOf<C>>()
+    const getResult = () => promise
 
     const task: InternalTask<Payload, ProcessorReturn, C> = {
       handle,
@@ -447,6 +459,7 @@ export function Conveyor<
       retire_signal: retire_signal.signal,
       retire_cause: retire_signal.cause,
       resolve_result,
+      getResult,
     }
 
     task_pool.set(handle, task)
@@ -455,7 +468,7 @@ export function Conveyor<
       task,
       sent: Object.freeze({
         handle,
-        getResult: () => promise,
+        getResult,
       }),
     }
   }
@@ -494,9 +507,9 @@ export function Conveyor<
 
     getProcessing: () => toViews([...processing_slots.keys()]),
 
-    getTaskStatus(handle) {
-      return getTask(handle).status
-    },
+    getTaskStatus: handle => getTask(handle).status,
+
+    getResultByHandle: handle => getTask(handle).getResult(),
 
     retireOneIgnoreProcessing: WithSorting((
       handle: TaskHandle,

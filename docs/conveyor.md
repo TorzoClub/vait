@@ -5,8 +5,8 @@ import {
   Conveyor,
   ConveyorError,
   cleanupConveyor,
-  ProcessorTimer,
-  SendTimer,
+  ProcessorWithTimer,
+  sendWithTimer,
 } from 'vait'
 ```
 
@@ -219,10 +219,13 @@ type RetireCauseOf<C extends string> = C | 'default'
 processor 的第二个参数提供：
 
 ```ts
-type ProcessorOptions<C extends string> = Readonly<{
+type ProcessorOptions<Payload, C extends string> = Readonly<{
   handle: TaskHandle
   retire_signal: RetireSignal<RetireCauseOf<C>>
   retireThis: RetireThis<C>
+  getResultByHandle(
+    handle: TaskHandle,
+  ): Promise<ConveyorSendResult<unknown, C>>
 }>
 
 type RetireThis<C extends string> = (
@@ -249,7 +252,7 @@ type RetireSignal<C extends string> = Signal<C> & Readonly<{
 cleanupConveyor(con, cause?)
 ```
 
-实现位于 `src/conveyor-helpers.ts`，与 `ProcessorTimer` / `SendTimer` 等超时 helper 一起从包入口导出。
+实现位于 `src/conveyor-helpers.ts`，与 `ProcessorWithTimer` / `sendWithTimer` 等超时 helper 一起从包入口导出。
 
 `destroy` 的组合替代：
 
@@ -309,7 +312,7 @@ con.setCapacity(1)       // 按 c → a → b 执行
 
 sorter 执行期间：
 
-- 允许：`getBacklogs()`、`getProcessing()`、`getTaskStatus()`、`getState()`；
+- 允许：`getBacklogs()`、`getProcessing()`、`getTaskStatus()`、`getResultByHandle()`、`getState()`；
 - 禁止：`send`、`setCapacity`、`setBacklogsLimit`、`retireOne`、`retireOneIgnoreProcessing`、嵌套 `backlogsSorting`。
 
 禁止的写方法会同步抛 `ConveyorError`，不会修改状态。
@@ -339,11 +342,25 @@ sorter 执行期间：
 
 未知 handle 抛 `ConveyorError`；overflow 的 handle 也属于未知 handle。
 
+### getResultByHandle
+
+```ts
+const result = await con.getResultByHandle(handle)
+```
+
+- 与对应 `SentTask.getResult()` 返回同一个 Promise；
+- 适用于已经持有 handle、不方便保留 `SentTask` 的场景；
+- 未知 handle 与 overflow handle 会同步抛 `ConveyorError`；
+- 结果 Promise 在任务结算前 pending，结算后 resolve；
+- 只读，可在 `backlogsSorting` 期间调用。
+
+processor 的 `options.getResultByHandle(handle)` 也能读取当前任务结果；它的返回类型为 `unknown`，因为 `ProcessorReturn` 由 processor 返回值推断，避免反向类型循环。需要具体结果类型时，使用上层 `Conveyor` 的 `getResultByHandle`。
+
 ---
 
 ## 错误与边界
 
-- `ConveyorError` 用于：`getTaskStatus` 的未知 handle、排序合法性错误、排序期间写操作 guard。
+- `ConveyorError` 用于：`getTaskStatus` / `getResultByHandle` 的未知 handle、排序合法性错误、排序期间写操作 guard。
 - `ConveyorError` 不用于 processor 失败；processor 失败走 `processor_failure` 结果。
 - `retire_signal` handler 错误只 warn，不影响结算。
 - 终态任务再次 retire 返回 `not_found`。
@@ -359,13 +376,13 @@ sorter 执行期间：
 import {
   Conveyor,
   Memory,
-  ProcessorTimer,
-  SendTimer,
+  ProcessorWithTimer,
+  sendWithTimer,
 } from 'vait'
 
 // 1. processor 级超时：从 processor 开始执行算起
 const con = Conveyor<number, void, 'timeout' | 'other'>(
-  ProcessorTimer<number, void, 'timeout' | 'other'>({
+  ProcessorWithTimer<number, void, 'timeout' | 'other'>({
     time: Memory(3000),      // 固定数字，或可运行时修改的 Memory
     retire_cause: 'timeout',
     onTimeout({ retireThis, payload, elapsed_time }) {
@@ -380,7 +397,7 @@ const con = Conveyor<number, void, 'timeout' | 'other'>(
 )
 
 // 2. send 级超时：从 send 开始算起，覆盖 waiting 与 processing 两个阶段
-const task = SendTimer(con, payload, {
+const task = sendWithTimer(con, payload, {
   time: Memory(1000),
   retire_cause: 'timeout',
 })
@@ -389,7 +406,7 @@ const result = await task.getResult()
 // 超时结果和普通 retire 一样，通过 scene/cause 读取；cause 由 onTimeout 决定
 ```
 
-`ProcessorTimer(options)`：
+`ProcessorWithTimer(options)`：
 
 | 字段 | 说明 |
 | --- | --- |
@@ -399,7 +416,7 @@ const result = await task.getResult()
 | `processor` | 实际的业务 processor，参数与返回值原样透传 |
 | `clock` | 可选，自定义时间源，默认 `Date.now` |
 
-`SendTimer(con, payload, options)`：
+`sendWithTimer(con, payload, options)`：
 
 | 字段 | 说明 |
 | --- | --- |
@@ -420,11 +437,11 @@ const result = await task.getResult()
 
 - 超时统一通过 retire 表达，结果为 `retired/in_waiting` 或 `retired/in_processing`，没有独立的 `scene: 'timeout'`；
 - `time` 传 `Memory<number>` 时，运行中的计时会跟随更新；改成 `-1` 停用计时，改回正数会从恢复时刻重新开始计时；
-- `ProcessorTimer` 在 processor 结束、抛错或任务被 retire 时自动取消计时；`SendTimer` 在任务结算后自动取消计时；
+- `ProcessorWithTimer` 通过 `getResultByHandle` 监听结果，`sendWithTimer` 直接监听 `sent.getResult()`；任务 done、failure、retired（包括外部 `retireOne`）都会取消计时；
 - `onTimeout` 可以选择不退休（例如条件判断后放过任务），此时任务照常执行；
-- `SendTimer` 在 `send` 之前校验初始 `time`（`Memory` 取当前值），非法时同步抛错且不会入队；`ProcessorTimer` 在构造时校验。运行时把 `Memory` 改成非法值会由 `Memory` 捕获并经 `console.warn` 报告，已有的 timer 不会被取消；
+- `sendWithTimer` 在 `send` 之前校验初始 `time`（`Memory` 取当前值），非法时同步抛错且不会入队；`ProcessorWithTimer` 在构造时校验。运行时把 `Memory` 改成非法值会由 `Memory` 捕获并经 `console.warn` 报告，已有的 timer 不会被取消；
 - `time` 只接受 `-1` 或正安全整数；`0`、`Infinity` 和其他负数都会被拒绝。helper 不会把 `-1`/`0`/`Infinity` 传给 `Timer`，`Timer` 始终只接收正安全整数；
-- `ProcessorTimer` 的 cause 泛型 `C` 应与传入的 `Conveyor` 一致；例如 `ProcessorTimer<number, void, 'timeout'>`，否则 TypeScript 会拒绝不匹配的 processor。
+- `ProcessorWithTimer` 的 cause 泛型 `C` 应与传入的 `Conveyor` 一致；例如 `ProcessorWithTimer<number, void, 'timeout'>`，否则 TypeScript 会拒绝不匹配的 processor。
 
 不使用 helper 时，也可以手动用 `Timer` 与 `retireOne` 组合（helper 内部就是这么做的）。
 
@@ -435,11 +452,11 @@ const result = await task.getResult()
 ```ts
 Conveyor<Payload, ProcessorReturn, C extends string = never>(
   desc: (payload: Payload) => string,
-  processor: (payload: Payload, options: ProcessorOptions<C>) => Promise<ProcessorReturn>
+  processor: (payload: Payload, options: ProcessorOptions<Payload, C>) => Promise<ProcessorReturn>
 ): ConveyorInstance<Payload, ProcessorReturn, C>
 
 Conveyor<Payload, ProcessorReturn, C extends string = never>(
-  processor: (payload: Payload, options: ProcessorOptions<C>) => Promise<ProcessorReturn>
+  processor: (payload: Payload, options: ProcessorOptions<Payload, C>) => Promise<ProcessorReturn>
 ): ConveyorInstance<Payload, ProcessorReturn, C>
 
 type TaskHandle = Readonly<{
@@ -465,10 +482,10 @@ type TaskHandle = Readonly<{
 - `ProcessorOptions`
 - `BacklogsSorter`
 - `cleanupConveyor`
-- `ProcessorTimer`
-- `SendTimer`
-- `ProcessorTimerOptions`
-- `SendTimerOptions`
+- `ProcessorWithTimer`
+- `sendWithTimer`
+- `ProcessorWithTimerOptions`
+- `SendWithTimerOptions`
 - `TimeValue`
 - `TimeoutContext`
 - `RetireThis`

@@ -1,8 +1,8 @@
 import {
   cleanupConveyor,
   Memory,
-  ProcessorTimer,
-  SendTimer,
+  ProcessorWithTimer,
+  sendWithTimer,
   MemoryReenteredError,
   nextMicrotask,
   Reference,

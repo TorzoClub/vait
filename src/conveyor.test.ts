@@ -37,6 +37,7 @@ describe('Conveyor v2', () => {
 
     const first = sent.getResult()
     expect(sent.getResult()).toBe(first)
+    expect(con.getResultByHandle(sent.handle)).toBe(first)
     expect(await first).toEqual({ scene: 'done', return_value: 4 })
     expect(con.getTaskStatus(sent.handle)).toBe('done')
     expect(con.getBacklogs()).toEqual([])
@@ -123,6 +124,7 @@ describe('Conveyor v2', () => {
     expect(overflow.getResult()).toBe(overflow.getResult())
     expect(await overflow.getResult()).toEqual({ scene: 'overflow' })
     expect(() => con.getTaskStatus(overflow.handle)).toThrow(ConveyorError)
+    expect(() => con.getResultByHandle(overflow.handle)).toThrow(ConveyorError)
     expect(con.getBacklogs().map(task => task.payload)).toEqual([1])
     expect(con.getProcessing()).toEqual([])
 
@@ -594,6 +596,7 @@ describe('Conveyor v2', () => {
   test('未知 task handle 查询抛 ConveyorError', () => {
     const con = Conveyor(async (n: number) => n)
     expect(() => con.getTaskStatus({} as TaskHandle)).toThrow(ConveyorError)
+    expect(() => con.getResultByHandle({} as TaskHandle)).toThrow(ConveyorError)
   })
 
   test('自定义 RetireCause 的类型贯穿结果、信号与 retireOne', async () => {
@@ -630,6 +633,18 @@ describe('Conveyor v2', () => {
     expect(signal_ref).toBeTypeOf('object')
     expect(await running.getResult()).toEqual({ scene: 'done', return_value: 2 })
   })
+  test('processor 可通过 getResultByHandle 读取自身结果', async () => {
+    let seen_result: Promise<ConveyorSendResult<unknown, never>> | undefined
+    const con = Conveyor(async (n: number, { handle, getResultByHandle }) => {
+      seen_result = getResultByHandle(handle)
+      return n
+    })
+
+    const sent = con.send(1)
+    expect(seen_result).toBe(sent.getResult())
+    expect(await sent.getResult()).toEqual({ scene: 'done', return_value: 1 })
+  })
+
   test('processor 收到相同 handle，初始 retire_signal 没有 cause', async () => {
     let seen_handle: TaskHandle | undefined
     let initial_cause: string | undefined = 'unset'
