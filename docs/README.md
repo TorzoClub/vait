@@ -48,6 +48,6 @@
 | Legacy | [任务队列：Queue](./legacy/queue.md) | Legacy | `Queue`、`QueueSignal`、`WithPayload`、`runTask` |
 | Legacy | [按 ID 分组：QueuePool](./legacy/queue-pool.md) | Legacy | 按 ID 分组、组内串行、暂停与恢复 |
 | — | [综合示例](./examples.md) | — | 任务编排、批处理、等待与超时、可观察状态 |
-| — | [迁移与变更记录](./migration.md) | — | v5 变更、Legacy / Deprecated 迁移、版本说明 |
+| — | [迁移与变更记录](./migration.md) | — | 5.0.0 相对 4.3.0 的变更、Legacy / Deprecated 迁移、版本说明 |
 | 附录 | [上下文与事件](./deprecated/context-event.md) | Deprecated | `CreateContext`、`Event` |
 | 附录 | [实验场](./experimental.md) | Experimental | `src/experimental/` 的边界 |

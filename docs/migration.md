@@ -1,50 +1,166 @@
 # 迁移与变更记录
 
-本页记录能从当前仓库确认的 v5 变更，以及与 Legacy / Deprecated 模块相关的迁移说明。
+本页以提交 `fe5cac2091b38517c8c0a1b6042bd73c776f53f4`（`package.json` 版本 `4.3.0`）为基准，记录当前 `5.0.0` 的差异。
 
-更早的 v2 / v3 公开 API 与当前版本差异较大，不提供逐项迁移表；升级时应以当前文档和 `src/index.ts` 的导出为准。
+`5.0.0` 尚未正式发布；本页不记录只在未发布开发过程中出现过的中间 API，也不为更早版本提供逐项迁移表。升级时以当前文档和 `src/index.ts` 的导出为准。
 
-## v5
+---
 
-- **新增 `Reference`**：最小可变引用，只有 `get` / `mutate` 与 `Reference.tuple`，不做校验、不发出通知。详见 [`Reference`](./reference.md)。
-- **新增 `Memory`**：在 `Reference` 之上的安全状态容器，构造时可声明 checker 与 `onUpdated` 回调，支持初始值校验、变更通知与重入保护。详见 [`Memory`](./memory.md)。
-- **`nextTick` 归为 Deprecated**：源码移至 `src/deprecated/next-tick.ts`，不再从包入口导出；新代码使用 [`nextMicrotask`](./primitives.md#nextmicrotask)，实现仍为 `Promise.resolve()`，但名称明确表示微任务。
-- **Signal 触发 API 调整**：`trigger` 现在执行全部监听器并返回 `TriggerResult`（错误在 `errors` 中），新增 `triggerWithFailfast`；移除 `triggerCareError` 与 `SignalError`。同时，在监听器内重入触发同一个 Signal 会抛 `SignalReentrancyError`，该错误会被外层触发收集。详见 [`Signal`](./signal.md)。
-- **`Memo` / `WithValidating` / `ChangedSignal` 归为 Legacy**：源码移动到 `src/legacy/memo.ts`，文档移动到 [`docs/legacy/memo.md`](./legacy/memo.md)，仍从包入口导出，行为保持，但不再主动增加能力。新代码使用 `Reference` / `Memory` / `Signal`。
-- **`Conveyor` 升级为 v2**：`send` 返回 `SentTask`（含 `id` 和幂等 `getResult()`）；`setValve` 更名为 `setCapacity`；新增 `RetireCauseOf`、`retire_signal`、`cleanupConveyor` 和一次性 `backlogsSorting`。移除内置 waiting / processing timeout、`destroy`、`destroyed/*`、processor 生命周期信号和 `Conveyor.getTaskIDByPromise`。详见 [`Conveyor`](./conveyor.md)。
-- **`Executor` 重构**：不再基于 Conveyor，改用内部 TaskScheduler。options 只保留 `capacity`（默认 1），实例方法改为 `setCapacity(n)`；移除 `concurrency`、`backlogs_limit`、`waiting_timeout`、`processing_timeout`、`setConcurrency`、`destroy` 和 `conveyor`。任务失败以原始错误 reject。详见 [`Executor`](./executor.md)。
-- **移除内部 `TaskRunner`**：由 `TaskScheduler` 取代。
-- **移除旧 `ConveyorTimer`**：Conveyor 不再内置超时；公共 `Timer` 保持不变。
-- **`Queue` / `QueuePool` 归为 Legacy**：源码位于 `src/legacy/`，仍从包入口导出，行为保持，但不再主动增加能力。新代码优先使用 `Conveyor` 或 `Executor`；现有代码见 [`Queue`](./legacy/queue.md) 与 [`QueuePool`](./legacy/queue-pool.md)。
-- **`Sequence` / `Concurrent` / `concurrency` / `concurrentMap` 归为 Legacy**：源码移动到 `src/legacy/`，文档移动到 [`docs/legacy/sequence.md`](./legacy/sequence.md) 与 [`docs/legacy/concurrency.md`](./legacy/concurrency.md)，仍从包入口导出。新代码使用 `Executor` / `Conveyor`。直接从 `vait/src/...` 深层路径引入的代码需要改到 `vait/src/legacy/...`。
-- **`Conveyor` 实例不可变**：`Conveyor()` 返回的实例和 `SentTask`、`Task` 视图均为只读/冻结对象；内部状态通过方法调用变化。
-- **`CreateContext` / `Event` 归为 Deprecated**：源码位于 `src/deprecated/`，不再从包入口导出。`import { CreateContext } from 'vait'` 和 `import { Event } from 'vait'` 不可用；详情见 [上下文与事件](./deprecated/context-event.md)。
-- **`OutterPromise` 更名为 `OuterPromise`**：使用旧名称的代码需要更新导入。
-- **Conveyor 结果字段使用 `scene`**：当前结算结果为 `done`、`overflow`、`processor_failure`、`retired/in_waiting`、`retired/in_processing`。状态为 `waiting`、`processing`、`done`、`failure`、`retired/in_waiting`、`retired/in_processing`。
-- **包目标调整**：`package.json` 声明 Node.js ≥ 20；Vite 构建目标为 ECMAScript 2023。
+## 破坏性变更
 
-> `scene` 字段和路径式状态字符串只影响使用过 v5 预发布版本的代码；从更早版本直接升级时，应以当前文档中的 API 为准。
+### Signal
 
-## Conveyor / Executor 旧 API 迁移
+`Signal` 的触发行为从 4.3.0 起有变化：
 
-| 旧写法 | 新写法 |
+- `trigger` 不再返回 `void`，而是返回 `TriggerResult`：
+  - 没有监听器错误时返回 `{ scene: 'done' }`；
+  - 有错误时返回 `{ scene: 'has_error', errors }`。
+- 旧的 `trigger` 会忽略监听器错误并通过 `console.warn` 提示；当前 `trigger` 不打印警告，错误按发生顺序收集到 `errors`。
+- `triggerCareError` 和 `SignalError` 已移除。需要遇到首个错误就停止时使用 `triggerWithFailfast`；它也返回 `TriggerResult`，调用方需要自行检查 `scene`，不会再自动抛出 `SignalError`。
+- 在监听器内重入触发同一个 `Signal` 会抛出 `SignalReentrancyError`，该错误会被外层触发收集。
+- 同一个函数不能重复注册到同一个 `Signal`；重复 `receive` 会抛出 `SignalDuplicateHandlerError`。取消监听后可以重新注册。
+- `Signal.once` / `Signal.wait` 的用法保持不变。
+
+旧写法：
+
+```ts
+try {
+  sig.triggerCareError()
+} catch (error) {
+  // 4.3.0：SignalError
+}
+```
+
+当前写法：
+
+```ts
+const result = sig.triggerWithFailfast()
+if (result.scene === 'has_error') {
+  // result.errors 中是原始监听器错误
+}
+```
+
+详见 [`Signal`](./signal.md)。
+
+### Timer
+
+4.3.0 的 `Timer` 是一次性的取消函数：
+
+```ts
+const cancel = Timer(1000, () => {
+  console.log('timeout')
+})
+cancel()
+```
+
+当前 `Timer` 是有状态实例，需要传入时间源：
+
+```ts
+const timer = Timer(Date.now, () => {
+  console.log('timeout')
+})
+timer.set(1000)
+timer.cancel()
+```
+
+- `Timer(ms, fn)` 不再支持；旧的 `CancelTimer` 类型也已移除。
+- 当前 `Timer` 支持 `set` / `cancel` / `countdown` / `elapsedTime`，并导出 `TimerState`。
+- 取消或触发后再调用 `set` 会抛错；状态和参数校验详见 [`Timer`](./timer.md)。
+- `timeout` / `rejectTimeout` 的公开签名和用法不变。
+
+### OutterPromise → OuterPromise
+
+4.3.0 的 `OutterPromise` 已更正为 `OuterPromise`：
+
+```ts
+// 旧
+import { OutterPromise } from 'vait'
+
+// 新
+import { OuterPromise } from 'vait'
+```
+
+旧名称不再导出；`OuterPromise` 的元组顺序和用法不变。详见 [基础异步原语](./primitives.md#outerpromise)。
+
+### nextTick → nextMicrotask
+
+4.3.0 导出的 `nextTick` 已更名为 `nextMicrotask`：
+
+```ts
+// 旧
+import { nextTick } from 'vait'
+await nextTick()
+
+// 新
+import { nextMicrotask } from 'vait'
+await nextMicrotask()
+```
+
+两者实现都是 `Promise.resolve()`。`nextTick` 已移至 `src/deprecated/next-tick.ts`，不再从包入口导出。详见 [基础异步原语](./primitives.md#nextmicrotask)。
+
+### 深层导入路径
+
+从包入口导入的以下名称仍然可用，但源码位置发生变化，**深层导入**需要更新：
+
+| 4.3.0 路径 | 当前路径 |
 | --- | --- |
-| `con.setValve(n)` | `con.setCapacity(n)` |
-| `await con.send(p)` | `const sent = con.send(p); await sent.getResult()` |
-| `Conveyor.getTaskIDByPromise(p)` | 直接使用 `sent.id` |
-| processor `{ abort_signal }` | processor `{ retire_signal }` |
-| `retireOne(id)` | `retireOne(id, { cause })`；默认 cause 为 `'default'` |
-| `setWaitingTimeout` / `setProcessingTimeout` | 用 `Timer` + `retireOne` 组合 |
-| `destroy()` | `cleanupConveyor(con, cause)` |
-| `destroyed/*` 状态 | 无此状态；cleanup 后为 `retired/*` |
-| `Executor({ concurrency })` | `Executor({ capacity })` |
-| `executor.setConcurrency(n)` | `executor.setCapacity(n)` |
-| `executor.conveyor` / `executor.destroy()` | 不存在；需要生命周期时改用 Conveyor |
-| `Executor({ backlogs_limit / waiting_timeout / processing_timeout })` | 不存在；Executor 只负责轻量并发批处理 |
+| `src/queue.ts` | `src/legacy/queue.ts` |
+| `src/queue-pool.ts` | `src/legacy/queue-pool.ts` |
+| `src/sequence.ts` | `src/legacy/sequence.ts` |
+| `src/concurrent.ts` | `src/legacy/concurrent.ts` |
+| `src/concurrency.ts` | `src/legacy/concurrency.ts` |
+| `src/concurrent-map.ts` | `src/legacy/concurrent-map.ts` |
+| `src/memo.ts` | `src/legacy/memo.ts` |
+| `src/next-tick.ts` | `src/deprecated/next-tick.ts` |
+| `src/context.ts` | `src/deprecated/context.ts` |
+| `src/outter-promise.ts` | `src/outer-promise.ts` |
+| `src/utils.ts` | `src/internal/utils.ts` |
 
-## Memo → Reference / Memory 迁移
+`Queue`、`QueuePool`、`Sequence`、`Concurrent`、`concurrency`、`concurrentMap`、`Memo` 等仍然从包入口导出，直接 `import { Queue } from 'vait'` 的代码不需要改导入路径。
 
-`Memo` 的 API 依赖数组中的带 `type` 函数对象、可变函数身份、`splice` 与 brand 等 JS 魔法，并把 watch / validator / forward / WithValidating 等生命周期与隐式代理耦合在同一个容器里。新设计将它们拆成：
+---
+
+## 新增模块
+
+以下模块在 4.3.0 中不存在，当前可以直接使用：
+
+- **`Conveyor`**：长期任务编排，支持容量、积压上限、`SentTask.getResult()`、retire、`backlogsSorting` 和 `cleanupConveyor`。详见 [`Conveyor`](./conveyor.md)。
+- **`Executor`**：轻量并发批处理，支持 `capacity` / `setCapacity`。详见 [`Executor`](./executor.md)。
+- **`Reference`**：最小可变引用。详见 [`Reference`](./reference.md)。
+- **`Memory`**：带 checker、`onUpdated` 和重入保护的状态容器。详见 [`Memory`](./memory.md)。
+
+4.3.0 没有 `Conveyor` / `Executor`，因此不存在 `setValve`、`abort_signal`、`destroy`、`setWaitingTimeout` 等旧接口的迁移；这些名称只在未发布的开发过程中出现过，不属于从 4.3.0 升级的迁移路径。
+
+---
+
+## Legacy / Deprecated
+
+### Queue / QueuePool / Sequence / Concurrent / concurrency / concurrentMap
+
+这些模块仍从包入口导出，行为保持，但源码和文档分别移入 `src/legacy/` 与 `docs/legacy/`，新代码优先使用 `Conveyor` / `Executor`：
+
+- [`Queue`](./legacy/queue.md)
+- [`QueuePool`](./legacy/queue-pool.md)
+- [`Sequence` / `Concurrent`](./legacy/sequence.md)
+- [`concurrency` / `concurrentMap`](./legacy/concurrency.md)
+
+### Memo / WithValidating / ChangedSignal
+
+`Memo` 仍从包入口导出，行为和 API 保持，但源码移到 `src/legacy/memo.ts`，文档移到 [`docs/legacy/memo.md`](./legacy/memo.md)。新代码应使用 `Reference` / `Memory` / `Signal`。
+
+`ChangedSignal` 依赖 `Signal`，因此监听器错误的传播方式随 `Signal` 调整：4.3.0 通过 `triggerCareError` 抛出 `SignalError`；当前通过 `triggerWithFailfast` 抛出首个监听器的原始错误。捕获 `SignalError` 的代码需要按新行为调整。
+
+### CreateContext / Event
+
+`CreateContext` 在 4.3.0 中同样没有从包入口导出；源码从 `src/context.ts` 移到 `src/deprecated/context.ts`。`Event` 在 4.3.0 中不存在，当前也位于 `src/deprecated/` 且不从入口导出。
+
+两者都不应从包入口导入；如需查阅，直接阅读 [`上下文与事件`](./deprecated/context-event.md)。
+
+---
+
+## Memo 到 Reference / Memory 的迁移
+
+`Memo` 仍然可用，但它的 API 依赖数组中的带 `type` 函数对象、可变函数身份、`splice` 与 brand，并把 watch / validator / forward / WithValidating 等生命周期与隐式代理耦合在同一个容器里。当前设计将它们拆成：
 
 - `Reference`：只负责原始可变引用，更新只有静态类型检查、不可订阅；
 - `Memory`：负责安全、可校验、可回调的状态更新；
@@ -54,7 +170,6 @@
 | --- | --- |
 | `Memo(v)` + `[get, set]`，只需要可变值 | `Reference(v)` + `get` / `mutate`，或 `Reference.tuple(v)` |
 | `Memo(v)`，需要安全更新 | `Memory(v)` + `memory.get()` / `memory.update()` |
-| `Memory(v, { sig_updated: sig })` | `Memory(v, { onUpdated: value => sig.trigger(value) })` |
 | `Memo.watch(m, fn)` | `Memory(v, { onUpdated: fn })` |
 | `Memo.addValidator(m, v => v < 0 ? '错误' : undefined)` | `Memory(v, { checker: v => { if (v < 0) throw new Error('错误') } })` |
 | `WithValidating(base, validator)` | 直接构造带 checker 的 `Memory`；需要同步时用 `onUpdated` 回调转发 |
@@ -71,11 +186,14 @@
 - `Signal.trigger` 不再 `console.warn` 或抛出监听器错误，而是返回 `{ scene: 'has_error', errors }`；需要 fail-fast 时使用 `triggerWithFailfast`。
 - `Memory` 只有一个构造时 checker，不支持动态增删或多个 checker；需要多个规则时在构造时组合。
 - `Memory` 不提供 `WithValidating` 代理或 `forward` 静态方法；需要时用 `onUpdated` 回调显式组合。
-- `Memory` 的旧 `sig_updated` 选项已移除；迁移到 `onUpdated`。
 
-## 版本说明
+---
 
-- `package.json` 的版本是 v5.0.0，版本号以该文件为准。
-- 仓库中的 git tag 可能滞后于 `package.json`，不应当用 tag 判断当前发布版本。
+## 工程与版本说明
+
+- 基准版本：提交 `fe5cac2091b38517c8c0a1b6042bd73c776f53f4` 的 `package.json` 为 `4.3.0`。
+- 当前 `package.json` 版本为 `5.0.0`，尚未正式发布；仓库中的 git tag 可能滞后，不应用 tag 判断当前开发版本。
+- 构建与测试工具链从 Jest / Rollup / TypeScript 5 / ESLint 8 迁移到 Vitest / Vite / TypeScript 7 / ESLint 10。
+- `package.json` 声明 `engines.node >= 20`，构建目标为 ECMAScript 2023。
 - `dist/` 与 `types/` 是构建产物，不提交到仓库；本地使用或发布前需要执行 `npm run build`。
-- 本页同时承担 v5 变更记录；不单独维护根级 `CHANGELOG.md`，避免两处内容不同步。
+- 本页同时承担当前 `5.0.0` 相对 `4.3.0` 的变更记录；不单独维护根级 `CHANGELOG.md`。
