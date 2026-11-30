@@ -7,6 +7,7 @@ const TYPES_DIR = fileURLToPath(new URL('../types/', import.meta.url))
 // 只处理声明文件里的相对模块说明符：
 // from './x'、export * from './x'、import('./x')
 const RELATIVE_SPECIFIER = /(\bfrom\s+|\bimport\s*\(\s*)(['"])(\.{1,2}\/[^'"]+)\2/g
+const JS_SPECIFIER = /(\bfrom\s+|\bimport\s*\(\s*)(['"])(\.{1,2}\/[^'"]+)\.js\2/g
 
 async function* walk(dir) {
   for (const entry of await readdir(dir, { withFileTypes: true })) {
@@ -32,6 +33,15 @@ function addJsExtension(content) {
   )
 }
 
+function toCjsSpecifiers(content) {
+  return content.replace(
+    JS_SPECIFIER,
+    (_match, prefix, quote, specifier) => (
+      `${prefix}${quote}${specifier}.cjs${quote}`
+    ),
+  )
+}
+
 for await (const file of walk(TYPES_DIR)) {
   const before = await readFile(file, 'utf8')
   const after = addJsExtension(before)
@@ -39,4 +49,10 @@ for await (const file of walk(TYPES_DIR)) {
   if (after !== before) {
     await writeFile(file, after)
   }
+
+  // CJS TypeScript 工程需要 .d.cts；其内部相对导入使用 .cjs。
+  await writeFile(
+    file.replace(/\.d\.ts$/, '.d.cts'),
+    toCjsSpecifiers(after),
+  )
 }

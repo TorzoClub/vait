@@ -44,6 +44,8 @@ const { QueuePool } = require('vait/legacy')
 
 Legacy 模块不再从包入口导出，改用 `vait/legacy` 子路径，例如 `import { Queue } from 'vait/legacy'`。该子路径对应 `dist/vait.legacy.esm.js` / `dist/vait.legacy.common.cjs` 和 `types/legacy/index.d.ts`。
 
+ESM 使用 `.d.ts` 声明，CJS 使用 `.d.cts` 声明，分别由 `exports` 的 `import` / `require` 类型条件解析，兼容 Node16/NodeNext。
+
 `dist/` 与 `types/` 是构建产物，不提交到仓库；本地使用或发布前需要先执行构建。
 
 ### 直接从源码引入
@@ -63,7 +65,7 @@ import { Executor } from './src' // 等价于 ./src/index.ts
 | `npm run runtsc` | 类型检查（`tsc --noEmit`，TypeScript 7） |
 | `npm run lint` | ESLint，当前只检查 JavaScript 文件 |
 | `npm run lint-strict` | ESLint，警告也视为错误 |
-| `npm run build:type` | 生成 `types/*.d.ts`，并补齐相对导入的 `.js` 扩展名（兼容 NodeNext） |
+| `npm run build:type` | 生成 `types/*.d.ts` 与 `.d.cts`，并补齐相对导入扩展名（兼容 Node16/NodeNext） |
 | `npm run build:vite` | 使用 Vite 打包 ESM（`.esm.js`）与 CJS（`.common.cjs`）产物 |
 | `npm run build` | 依次执行类型生成与打包 |
 

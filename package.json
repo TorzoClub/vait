@@ -8,14 +8,24 @@
   "sideEffects": false,
   "exports": {
     ".": {
-      "types": "./types/index.d.ts",
-      "import": "./dist/vait.esm.js",
-      "require": "./dist/vait.common.cjs"
+      "import": {
+        "types": "./types/index.d.ts",
+        "default": "./dist/vait.esm.js"
+      },
+      "require": {
+        "types": "./types/index.d.cts",
+        "default": "./dist/vait.common.cjs"
+      }
     },
     "./legacy": {
-      "types": "./types/legacy/index.d.ts",
-      "import": "./dist/vait.legacy.esm.js",
-      "require": "./dist/vait.legacy.common.cjs"
+      "import": {
+        "types": "./types/legacy/index.d.ts",
+        "default": "./dist/vait.legacy.esm.js"
+      },
+      "require": {
+        "types": "./types/legacy/index.d.cts",
+        "default": "./dist/vait.legacy.common.cjs"
+      }
     }
   },
   "scripts": {
