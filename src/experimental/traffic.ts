@@ -1,22 +1,26 @@
-import { AbortCause, Conveyor, ConveyorInstance, ConveyorSendResult } from "../conveyor"
+import {
+  Conveyor,
+  type ConveyorInstance,
+  type ConveyorSendResult,
+  type RetireSignal,
+} from "../conveyor"
 import { Signal } from "../signal"
 
 export function Traffic<Payload, R, Return = void>(
-  router: (payload: Payload) => Generator<ConveyorInstance<Payload, R>, Return, ConveyorSendResult<R>>
+  router: (payload: Payload) => Generator<
+    ConveyorInstance<Payload, R>,
+    Return,
+    ConveyorSendResult<R, never>
+  >
 ): ConveyorInstance<Payload, Return> {
-  return Conveyor<Payload, Return>(async (payload, o) => {
-    // 内部再用 as 把它转成正确的类型
-    const gen = router(payload) as Generator<
-      ConveyorInstance<Payload, R>,
-      Return,
-      ConveyorSendResult<R>
-    >
+  return Conveyor<Payload, Return>(async (payload, { retire_signal }) => {
+    const gen = router(payload)
 
     let step = gen.next()
 
     while (!step.done) {
       const child = step.value
-      const result = await sendToChild(child, payload, o.abort_signal)
+      const result = await sendToChild(child, payload, retire_signal)
       step = gen.next(result)
     }
 
@@ -27,29 +31,18 @@ export function Traffic<Payload, R, Return = void>(
 async function sendToChild<Payload, R>(
   child: ConveyorInstance<Payload, R>,
   payload: Payload,
-  abort_signal: Signal<AbortCause>
-): Promise<ConveyorSendResult<R>> {
-  const child_promise = child.send(payload)
-  const child_task_id = Conveyor.getTaskIDByPromise(child_promise)
+  retire_signal: RetireSignal<'default'>
+): Promise<ConveyorSendResult<R, never>> {
+  const sent = child.send(payload)
 
-  // overflow / 立即返回的结果没有 task id，直接返回
-  if (child_task_id === undefined) {
-    return await child_promise
-  }
-
-  // 把外层的 abort（destroy / outside / timeout）桥接到子任务
-  const cancelAbortWatcher = Signal.once(abort_signal, () => {
-    try {
-      child.retireOne(child_task_id)
-    } catch {
-      // 子 Conveyor 可能已经销毁，忽略
-    }
+  const cancelWatcher = Signal.once(retire_signal, () => {
+    child.retireOne(sent.id)
   })
 
   try {
-    return await child_promise
+    return await sent.getResult()
   } finally {
-    cancelAbortWatcher()
+    cancelWatcher()
   }
 }
 
@@ -61,10 +54,10 @@ const road_b = Conveyor(async (payload: 'asd' | 'abc') => {
   // ...
 })
 
-const tra = Traffic(function *(payload: 'asd' | 'abc') {
+const tra = Traffic<'asd' | 'abc', void>(function *(payload: 'asd' | 'abc') {
   if (payload === 'asd') {
     const result = yield road_a
-    // result: ConveyorSendResult<void>
+    // result: ConveyorSendResult<void, never>
     if (result.scene === 'done') {
       // 子任务成功
     }
@@ -74,10 +67,10 @@ const tra = Traffic(function *(payload: 'asd' | 'abc') {
   }
 })
 
-// 外层默认并发是 1，如果希望路由本身并发，需要放开
-tra.setValve(Infinity)
+// 外层默认 capacity 是 1，如果希望路由本身并发，需要调高
+tra.setCapacity(Infinity)
 
-tra.send('asd').then(result => {
+tra.send('asd').getResult().then(result => {
   if (result.scene === 'done') {
     // result.return_value 是 generator 的返回值（这里默认 void）
   }

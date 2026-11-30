@@ -1,30 +1,45 @@
 # 可观察状态：Memory（Stable）
 
-`Memory` 是“安全、可靠且可订阅”的状态容器：写入可以带校验，变更可以通过 `Signal` 订阅，并禁止重入写入。它建立在 [`Reference`](./reference.md) 之上，但对更新做了受控处理。
+`Memory` 是一个带校验和变更回调的状态容器：
+
+- 写入可以带 `checker`；
+- 写入成功后可以调用 `onUpdated(new_value)`；
+- 禁止重入写入；
+- 不接受外部直接 `set`。
+
+它建立在 [`Reference`](./reference.md) 之上。
 
 ```ts
 import { Memory } from 'vait'
 
-const count = Memory(0)
+const count = Memory(0, {
+  onUpdated(new_value) {
+    console.log('updated:', new_value)
+  },
+})
 
 count.get()       // 0
-count.update(1)   // undefined
+count.update(1)   // 打印 updated: 1
 count.get()       // 1
 ```
+
+---
 
 ## API
 
 ```ts
 type MemoryChecker<V> = (v: V) => void
 
-type Memory<V> = Readonly<{
-  get(): V
-  update(v: V): void
-}>
+type MemoryUpdatedCallback<V> = (new_value: V) => void
 
 type MemoryOptions<V> = Readonly<{
   checker?: MemoryChecker<V>
-  sig_updated?: Signal<V>
+  onUpdated?: MemoryUpdatedCallback<V>
+}>
+
+type Memory<V> = Readonly<{
+  get(): V
+  update(v: V): void
 }>
 ```
 
@@ -32,20 +47,22 @@ type MemoryOptions<V> = Readonly<{
 | --- | --- |
 | `Memory(init, options?)` | 创建 Memory；构造时立即用 checker 校验初值 |
 | `get(): V` | 读取当前值 |
-| `update(v): void` | 校验通过后写入，并通知 `sig_updated` |
-| `checker` | 可选；非法值通过**抛错**拒绝，返回值不使用 |
-| `sig_updated` | 可选；写入成功后以新值触发该 Signal |
+| `update(v): void` | 校验通过后写入，并调用 `onUpdated` |
+| `checker` | 可选；非法值通过**抛错**拒绝 |
+| `onUpdated` | 可选；写入成功后同步调用，接收新值 |
 
 `Memory` 对象是只读类型；所有写入都经过 `update`。`update` 返回 `undefined`。
 
+---
+
 ## 初始值校验
 
-`checker` 在构造时立即对初值执行一次；不通过则直接抛出 checker 自己的错误，不会创建实例，也不会触发信号。
+`checker` 在构造时立即对初值执行一次；不通过则直接抛出 checker 自己的错误，不会创建实例，也不会调用 `onUpdated`。
 
 ```ts
 const count = Memory(0, {
-  checker: v => {
-    if (!Number.isInteger(v) || v < 0) {
+  checker: value => {
+    if (!Number.isInteger(value) || value < 0) {
       throw new RangeError('count must be a non-negative integer')
     }
   },
@@ -58,12 +75,14 @@ const count = Memory(0, {
 
 ```ts
 const count = Memory(0, {
-  checker: v => {
-    assertInteger(v)
-    assertNonNegative(v)
+  checker: value => {
+    assertInteger(value)
+    assertNonNegative(value)
   },
 })
 ```
+
+---
 
 ## 变更通知
 
@@ -72,65 +91,93 @@ const count = Memory(0, {
 1. 重入检查；
 2. 执行 checker（若存在）；
 3. 写入新值；
-4. 以新值触发 `sig_updated`（若存在）。
+4. 同步调用 `onUpdated(new_value)`（若存在）。
 
-监听器总是能读到已经写入的新值：
+回调总是能读到已经写入的新值：
 
 ```ts
-import { Memory, Signal } from 'vait'
-
-const changed = Signal<number>()
-const count = Memory(0, { sig_updated: changed })
-
-changed.receive(v => {
-  console.log(v, count.get()) // 1 1
+const count = Memory(0, {
+  onUpdated(new_value) {
+    console.log(new_value, count.get()) // 1 1
+  },
 })
 
 count.update(1)
 ```
 
-即使新旧值相同，checker 与信号仍会执行；`Memory` 不做相等判断。
+行为细节：
 
-`Memory` 的构造过程本身不触发信号。
+- `onUpdated` 在写入之后调用；
+- 即使新旧值相同，`checker` 与 `onUpdated` 仍会执行；`Memory` 不做相等判断；
+- 构造过程不会调用 `onUpdated`；
+- `onUpdated` 是同步回调，不支持取消；
+- 每个 Memory 只有一个 `onUpdated`。
+
+需要多个观察者或可取消订阅时，可以在回调里显式组合 Signal：
+
+```ts
+const changed = Signal<number>()
+const count = Memory(0, {
+  onUpdated(value) {
+    changed.trigger(value)
+  },
+})
+```
+
+---
 
 ## 错误语义
 
 ### checker 抛错
 
-checker 抛出的错误原样向上抛，值不变，信号不触发。`Memory` 不会把 checker 错误包成 `MemoryError`。
+checker 抛出的错误原样向上抛，值不变，`onUpdated` 不调用。`Memory` 不会把 checker 错误包装成 `MemoryReenteredError`。
 
 ### 重入
 
-在 `update` 执行期间（checker 内或信号监听器内）再次调用同一个 `Memory.update` 会抛 `MemoryError`：
+在 `update` 执行期间再次调用同一个 `Memory.update` 会抛 `MemoryReenteredError`：
 
-- checker 内重入：值不变，`MemoryError` 直接向上抛；
-- 信号监听器内重入：值已经写入，`Signal` 会捕获内层 `MemoryError` 并放入 `TriggerResult.errors`，`Memory` 通过 `console.warn` 输出，**外层 `update` 不抛错**。
-
-### 观察者错误
-
-值在通知前已经提交。`Memory` 调用 `sig_updated.trigger(new_val)` 并检查返回的 `TriggerResult`：
-
-- `scene === 'done'`：没有监听器错误；
-- `scene === 'has_error'`：遍历 `errors`，逐个判断并 `console.warn`：
-  - 若错误是 `MemoryError`（监听器内重入），输出重入警告；
-  - 否则视为监听器的内部错误，输出 handler 错误警告。
-
-**观察者错误不会回滚已写入的值，也不会中断其他监听器。** 这是 `Memory` 与 Legacy `Memo` 的重要差异；`Signal.trigger` 会执行完所有监听器并收集错误，Memory 只负责分类打印。
+- checker 内重入：值不变，`MemoryReenteredError` 直接向上抛；
+- `onUpdated` 内重入：值已经写入，`MemoryReenteredError` 会被重新抛给外层 `update`。
 
 ```ts
-import { Memory, Signal } from 'vait'
+import { Memory, MemoryReenteredError } from 'vait'
 
-const changed = Signal<number>()
-const memory = Memory(0, { sig_updated: changed })
-const original = new Error('observer failed')
+let memory!: Memory<number>
+memory = Memory(0, {
+  onUpdated(value) {
+    memory.update(value + 1)
+  },
+})
 
-changed.receive(() => { throw original })
+try {
+  memory.update(1)
+} catch (error) {
+  console.log(error instanceof MemoryReenteredError) // true
+}
 
-memory.update(1) // 不抛错；console.warn 输出 handler 错误
-memory.get()     // 1；写入已提交
+console.log(memory.get()) // 1
 ```
 
-`MemoryError` 用于重入；观察者错误不再被重新包装为 `MemoryError`，而是由 `Signal` 原样收集后由 `Memory` 打印。checker 的错误保持原样。
+### onUpdated 抛错
+
+`onUpdated` 抛出的普通错误不会回滚已写入的值，也不会让外层 `update` 抛错：
+
+```ts
+const original = new Error('callback failed')
+const memory = Memory(0, {
+  onUpdated() {
+    throw original
+  },
+})
+
+memory.update(1)
+// 不抛错；console.warn 输出 callback 错误
+memory.get() // 1
+```
+
+`MemoryReenteredError` 专门表示重入。普通回调错误不会被包装成它，checker 的错误保持原样。
+
+---
 
 ## 与 Memo 的迁移
 
@@ -140,10 +187,10 @@ Memo 已归入 Legacy，详见 [Memo（Legacy）](./legacy/memo.md) 与 [迁移�
 | --- | --- |
 | `Memo(v)` + `[get, set]`，仅需要可变引用 | `Reference(v)` + `get` / `mutate` |
 | `Memo(v)`，需要安全更新 | `Memory(v)` + `get` / `update` |
-| `Memo.watch(m, fn)` | 创建 `Signal`，作为 `sig_updated` 传入；`sig.receive(fn)` |
+| `Memo.watch(m, fn)` | `Memory(v, { onUpdated: fn })` |
 | `Memo.addValidator` / `WithValidating` | 构造时的 `checker`；多个规则手工组合 |
-| `Memo.forward(from, to)` | `from` 的变更 Signal `.receive(v => to.update(v))` |
-| `ChangedSignal(m)` | Memory 的 `sig_updated` 就是可写入并触发的变更信号 |
-| `MemoError` | 重入为 `MemoryError`；观察者错误由 `console.warn` 输出；checker 错误原样抛出 |
+| `Memo.forward(from, to)` | `from` 的 `onUpdated` 中调用 `to.update(v)` |
+| `ChangedSignal(m)` | 使用 `onUpdated` 回调；需要 Signal 时在回调里显式触发 |
+| `MemoError` | 重入为 `MemoryReenteredError`；普通回调错误由 `console.warn` 输出；checker 错误原样抛出 |
 
-`Memory` 不提供代理式的 `WithValidating`，也不支持动态增删 checker。这是为了去掉 Memo 的生命周期与隐式代理；需要组合行为时，用显式的 Signal 订阅和组合 checker。
+`Memory` 不提供代理式的 `WithValidating`，也不支持动态增删 checker。这是为了去掉 Memo 的生命周期与隐式代理；需要组合行为时，用显式回调、Signal 和组合 checker。

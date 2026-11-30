@@ -6,7 +6,7 @@
 
 - API 依赖较多 JS 魔法：数组内混放带 `type` 标记的函数、`splice` 重写数组、`Brand`，以及可被原地修改的函数对象身份；
 - 生命周期较重：watch / validator 动态增删、`forward`、`WithValidating` 的代理层、`ChangedSignal` 的隐式转发，都会把多个行为耦合在一个容器里；
-- 新设计把职责拆开：`Reference` 只负责原始可变引用，`Memory` 负责有校验、可订阅的安全更新，`Signal` 负责显式订阅。相比 `Memo` 的隐式钩子与代理，组合方式更直接。
+- 新设计把职责拆开：`Reference` 只负责原始可变引用，`Memory` 负责有校验、可回调的安全更新，`Signal` 负责显式订阅。相比 `Memo` 的隐式钩子与代理，组合方式更直接。
 
 `Memo` 的行为和 API 未改动；迁移映射见 [迁移与变更记录](../migration.md)。
 

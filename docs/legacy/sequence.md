@@ -1,7 +1,7 @@
 # 串行执行：Sequence 与 Concurrent（Legacy）
 
 > **Legacy 模块**：`Sequence` / `Concurrent` 的源码位于 `src/legacy/`，仍从包入口导出，但不再主动演进。
-> 新代码优先使用 [`Executor`](../executor.md)：它可配置并发、销毁，并直接访问内部 Conveyor。
+> 新代码优先使用 [`Executor`](../executor.md)：通过 `capacity` / `setCapacity` 控制并发。
 
 ```ts
 import { Sequence, Concurrent, timeout } from 'vait'
@@ -85,4 +85,4 @@ run.setMaxConcurrent(5) // 运行中提高并发上限到 5
 
 - 返回的数组顺序对应任务加入顺序；完成顺序由并发决定，不保证。
 - `Concurrent` 基于 `Queue` 实现，已随 `Sequence` 一起归入 Legacy。需要队列信号、payload 映射或更细的队列控制时，应直接使用 [任务队列](./queue.md)。
-- 新代码的替代方案是 [`Executor`](../executor.md)：`Executor()` 对应串行，`Executor({ concurrency: n })` 对应 `Concurrent(n)`，`setConcurrency` 对应 `setMaxConcurrent`。
+- 新代码的替代方案是 [`Executor`](../executor.md)：`Executor()` 对应串行，`Executor({ capacity: n })` 对应 `Concurrent(n)`，`setCapacity` 对应 `setMaxConcurrent`。

@@ -46,15 +46,15 @@ get() // 2
 | --- | --- |
 | 只需要一个可替换的可变值 | `Reference` |
 | 写入前需要校验 | `Memory` + checker |
-| 写入后需要订阅变更 | `Memory` + `Signal` |
+| 写入后需要回调通知 | `Memory` + `onUpdated` |
 | 需要重入保护与统一错误类型 | `Memory` |
 
 两者的命名差异是有意设计：
 
 - `Reference.mutate` 表示“纯粹的变化”：只有静态类型检查，更新不可靠、不可订阅；
-- [`Memory.update`](./memory.md) 表示“受控的变化”：可能带 checker 与变更通知，是安全可靠且可订阅的“记忆”。
+- [`Memory.update`](./memory.md) 表示“受控的变化”：可能带 checker 与 `onUpdated` 通知，是安全可靠且可通知的“记忆”。
 
-如果一处状态会被多个模块写入、需要拒绝非法值或需要观察变更，应使用 `Memory`，不要用 `Reference` 自行拼装校验与通知。
+如果一处状态会被多个模块写入、需要拒绝非法值或需要接收写入通知，应使用 `Memory`，不要用 `Reference` 自行拼装校验与通知。
 
 ## 细节
 

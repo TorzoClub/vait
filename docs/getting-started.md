@@ -62,12 +62,12 @@ import { Executor } from './src' // 等价于 ./src/index.ts
 
 ## 命名与设计约定
 
-1. **大写开头的是工厂函数**：`Wait()`、`Signal()`、`Reference()`、`Memory()`、`Timer()`、`Conveyor()` 返回对象或元组；`Executor` 直接返回函数。`Queue()`、`Memo()`、`Sequence`、`Concurrent` 属于 Legacy，同样按此约定。
+1. **大写开头的是工厂函数**：`Wait()`、`Signal()`、`Reference()`、`Memory()`、`Timer()`、`Conveyor()` 返回对象或元组；`Executor` 直接返回函数。`Conveyor` 的并发配置方法是 `setCapacity(n)`。`Queue()`、`Memo()`、`Sequence`、`Concurrent` 属于 Legacy，同样按此约定。
 2. **小写开头的是普通函数**：`timeout`、`nextMicrotask`、`runTask`、`concurrency`（Legacy）、`concurrentMap`（Legacy）。
 3. **元组返回值按位置解构**：`const [waiting, go] = Wait()`、`const [get, mutate] = Reference.tuple(0)`、`const [resolve, reject, promise] = OuterPromise()`。`Memory` 返回对象，使用 `memory.get()` / `memory.update()`。
-4. **注册监听返回取消函数**：`Signal.receive`、`Signal.once` 返回 `() => void`；`Memory` 通过 `sig_updated` 接入信号。Legacy `Memo.watch` / `Memo.addValidator` / `Memo.forward` 的约定保持不变。
-5. **错误策略**：队列和任务池里单个任务失败不会中断整体；`Signal.trigger` 执行全部监听器并返回 `TriggerResult`（监听器错误在 `errors` 中），需要遇到首个错误即停止时使用 `triggerWithFailfast`；在监听器内重入触发同一个 Signal 会抛 `SignalReentrancyError`；`Memory` 检查 `sig_updated.trigger` 的结果，并通过 `console.warn` 分类打印重入错误与监听器内部错误，观察者错误不回滚已写入的值；checker 错误保持原样，checker 内重入抛 `MemoryError`；`concurrency`（Legacy）采用首个错误向外抛出的语义；`Conveyor` 将 processor 的错误作为 `processor_failure` 结果返回，而不是让 `send()` reject；`Executor` 会把 `processor_failure` 还原成原始错误 reject。
-6. **`task` 不返回 Promise**：`Queue.task`、`QueuePool.addTask` 返回 `void`；需要结果时使用 `runTask` 或 `Conveyor.send`。
+4. **注册监听返回取消函数**：`Signal.receive`、`Signal.once` 返回 `() => void`；`Memory` 通过构造选项 `onUpdated` 接收变更回调，不返回取消函数。Legacy `Memo.watch` / `Memo.addValidator` / `Memo.forward` 的约定保持不变。
+5. **错误策略**：队列和任务池里单个任务失败不会中断整体；`Signal.trigger` 执行全部监听器并返回 `TriggerResult`（监听器错误在 `errors` 中），需要遇到首个错误即停止时使用 `triggerWithFailfast`；在监听器内重入触发同一个 Signal 会抛 `SignalReentrancyError`；`Memory` 的普通 `onUpdated` 回调错误通过 `console.warn` 输出，不回滚已写入的值；`onUpdated` 内重入 `update` 会抛出 `MemoryReenteredError`，普通回调错误仅 `console.warn`；checker 错误保持原样，checker 内重入也抛 `MemoryReenteredError`；`concurrency`（Legacy）采用首个错误向外抛出的语义；`Conveyor` 将 processor 的错误作为 `processor_failure` 结果返回，而不是让 `getResult()` reject；`Executor` 则把任务错误原样 reject。`Conveyor` 不再提供 timeout / destroy / processor 生命周期信号，需要时用 `Timer`、`retireOne` 或 `cleanupConveyor` 组合。
+6. **`task` 不返回 Promise**：`Queue.task`、`QueuePool.addTask` 返回 `void`；需要结果时使用 `runTask`，或使用 `Conveyor.send()` 返回的 `SentTask.getResult()`。
 
 ## 下一步
 
