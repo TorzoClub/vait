@@ -3,14 +3,20 @@ import {
   D_CONVEYOR_CAPACITY,
   D_CONVEYOR_RETIRE_CAUSE,
 } from './internal/defaults'
-import { type Brand, CheckNonNegativeLimit } from './internal/utils'
+import { CheckNonNegativeLimit } from './internal/utils'
 import { Memory } from './memory'
 import { OuterPromise } from './outer-promise'
 import { Reference } from './ref'
 import { Signal } from './signal'
 import { TaskScheduler, type TaskQueue } from './internal/task-scheduler'
 
-export type TaskID = Brand<Symbol, 'TaskID'>
+const TASK_ID_BRAND: unique symbol = Symbol('vait.TaskID')
+
+export type TaskID = Readonly<{
+  toString(): string
+  toJSON(): never
+  readonly [TASK_ID_BRAND]: true
+}>
 
 export type RetireCauseOf<C extends string> = C | 'default'
 
@@ -117,8 +123,13 @@ type ProcessorSettlement<ProcessorReturn, C extends string> = Extract<
   { scene: 'done' | 'processor_failure' }
 >
 
-function allocTaskID(): TaskID {
-  return Symbol('Conveyor Task ID') as unknown as TaskID
+function allocTaskID(desc: string = 'N/A'): TaskID {
+  return Object.freeze({
+    toString: () => `Task(desc=[[${desc}]])`,
+    toJSON: () => {
+      throw new ConveyorError('TaskID cannot be serialized')
+    },
+  }) as unknown as TaskID
 }
 
 function createRetireSignal<C extends string>(): {
@@ -148,8 +159,30 @@ export function Conveyor<
   ProcessorReturn,
   C extends string = never,
 >(
+  genDesc: (payload: Payload) => string,
   processor: Processor<Payload, ProcessorReturn, C>,
+): ConveyorInstance<Payload, ProcessorReturn, C>
+export function Conveyor<
+  Payload,
+  ProcessorReturn,
+  C extends string = never,
+>(
+  processor: Processor<Payload, ProcessorReturn, C>,
+): ConveyorInstance<Payload, ProcessorReturn, C>
+export function Conveyor<
+  Payload,
+  ProcessorReturn,
+  C extends string = never,
+>(
+  genDesc_or_processor: ((payload: Payload) => string) | Processor<Payload, ProcessorReturn, C>,
+  maybe_processor?: Processor<Payload, ProcessorReturn, C>,
 ): ConveyorInstance<Payload, ProcessorReturn, C> {
+  const genDesc = maybe_processor === undefined
+    ? () => 'N/A'
+    : genDesc_or_processor as (payload: Payload) => string
+  const processor = maybe_processor ?? (
+    genDesc_or_processor as Processor<Payload, ProcessorReturn, C>
+  )
   const backlogs_limit = Memory<number>(D_CONVEYOR_BACKLOGS_LIMIT, {
     checker: CheckNonNegativeLimit('backlogs_limit'),
   })
@@ -364,7 +397,7 @@ export function Conveyor<
     task: InternalTask<Payload, ProcessorReturn, C>
     sent: SentTask<ConveyorSendResult<ProcessorReturn, C>>
   } {
-    const id = allocTaskID()
+    const id = allocTaskID(genDesc(payload))
     const [resolve_result, , promise] = OuterPromise<
       ConveyorSendResult<ProcessorReturn, C>
     >()
@@ -390,9 +423,9 @@ export function Conveyor<
     }
   }
 
-  function overflowSentTask(): SentTask<ConveyorSendResult<ProcessorReturn, C>> {
+  function overflowSentTask(payload: Payload): SentTask<ConveyorSendResult<ProcessorReturn, C>> {
     // overflow 不会创建 record；返回的 id 只用于标识本次 SentTask。
-    const id = allocTaskID()
+    const id = allocTaskID(genDesc(payload))
     const promise = Promise.resolve(
       __overflow_result as ConveyorSendResult<ProcessorReturn, C>,
     )
@@ -412,7 +445,7 @@ export function Conveyor<
 
     send: WithSorting((payload: Payload) => {
       if (isSwamped()) {
-        return overflowSentTask()
+        return overflowSentTask(payload)
       } else {
         const { task, sent } = createTask(payload)
         scheduler.enqueue(task.id)

@@ -131,6 +131,30 @@ import { Memo } from 'vait/legacy'
 
 4.3.0 没有 `Conveyor` / `Executor`，因此不存在 `setValve`、`abort_signal`、`destroy`、`setWaitingTimeout` 等旧接口的迁移；这些名称只在未发布的开发过程中出现过，不属于从 4.3.0 升级的迁移路径。
 
+### Conveyor TaskID
+
+`TaskID` 是对象，不再使用 Symbol，因此可以兼容旧环境的 `WeakMap`。字符串形式为 `Task(desc=[[...]])`；`JSON.stringify` 会抛 `ConveyorError('TaskID cannot be serialized')`。
+
+`Conveyor` 支持可选的 `desc` 函数：
+
+```ts
+const con = Conveyor(
+  (payload: string) => payload,
+  async (payload: string) => payload,
+)
+
+String(con.send('abc').id) // Task(desc=[[abc]])
+```
+
+只传 processor 时，`desc` 为 `"N/A"`：
+
+```ts
+const con = Conveyor(async () => {})
+String(con.send('abc').id) // Task(desc=[[N/A]])
+```
+
+`desc` 的返回值会原样包含在 `[[...]]` 中。
+
 ---
 
 ## Legacy / Deprecated

@@ -31,7 +31,7 @@ describe('Conveyor v2', () => {
     const con = Conveyor(async (n: number) => n * 2)
     const sent = con.send(2)
 
-    expect(typeof sent.id).toBe('symbol')
+    expect(typeof sent.id).toBe('object')
     expect(Object.isFrozen(sent)).toBe(true)
     expect(Object.isFrozen(con)).toBe(true)
 
@@ -41,6 +41,29 @@ describe('Conveyor v2', () => {
     expect(con.getTaskStatus(sent.id)).toBe('done')
     expect(con.getBacklogs()).toEqual([])
     expect(con.getProcessing()).toEqual([])
+  })
+
+  test('TaskID 是对象，描述用于字符串表示，JSON 序列化抛错', async () => {
+    const con = Conveyor(
+      payload => `task ${payload}`,
+      async (payload: string) => payload,
+    )
+    const sent = con.send('abc')
+
+    expect(typeof sent.id).toBe('object')
+    expect(String(sent.id)).toBe('Task(desc=[[task abc]])')
+    expect(Object.isFrozen(sent.id)).toBe(true)
+    expect(() => JSON.stringify(sent.id)).toThrow(ConveyorError)
+    expect(() => JSON.stringify(sent.id)).toThrow('TaskID cannot be serialized')
+    expect(await sent.getResult()).toEqual({ scene: 'done', return_value: 'abc' })
+  })
+
+  test('单参数 Conveyor 的 desc 是 N/A', async () => {
+    const con = Conveyor(async () => {})
+    const sent = con.send('abc')
+
+    expect(String(sent.id)).toBe('Task(desc=[[N/A]])')
+    expect(await sent.getResult()).toEqual({ scene: 'done', return_value: undefined })
   })
 
   test('capacity 限制并发，按 FIFO 取头', async () => {
@@ -438,7 +461,7 @@ describe('Conveyor v2', () => {
     const before = con.getBacklogs().map(task => task.payload)
     const current = con.getBacklogs()
     const foreign: Task<number> = {
-      id: Symbol('foreign') as unknown as TaskID,
+      id: {} as TaskID,
       payload: 99,
       status: 'waiting',
     }
@@ -570,7 +593,7 @@ describe('Conveyor v2', () => {
 
   test('未知 task id 查询抛 ConveyorError', () => {
     const con = Conveyor(async (n: number) => n)
-    expect(() => con.getTaskStatus(Symbol('unknown') as unknown as TaskID)).toThrow(ConveyorError)
+    expect(() => con.getTaskStatus({} as TaskID)).toThrow(ConveyorError)
   })
 
   test('自定义 RetireCause 的类型贯穿结果、信号与 retireOne', async () => {
@@ -816,7 +839,7 @@ describe('Conveyor v2', () => {
 
   test('retireOne 对未知与终态任务返回 not_found', async () => {
     const con = Conveyor(async (n: number) => n)
-    const unknown = Symbol('unknown') as unknown as TaskID
+    const unknown = {} as TaskID
 
     expect(con.retireOne(unknown)).toEqual({ scene: 'not_found' })
     expect(con.retireOneIgnoreProcessing(unknown)).toEqual({ scene: 'not_found' })

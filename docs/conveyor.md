@@ -48,6 +48,35 @@ type SentTask<Result> = Readonly<{
 
 `getResult()` 是幂等的，同一个 `SentTask` 每次返回同一个 Promise。
 
+### 任务描述
+
+`Conveyor` 支持两种构造方式。只传 processor 时，任务描述固定为 `N/A`：
+
+```ts
+const con = Conveyor(async (n: number) => n)
+String(con.send(1).id) // Task(desc=[[N/A]])
+```
+
+也可以在 processor 前传入 `desc` 函数，用 payload 生成任务描述：
+
+```ts
+const con = Conveyor(
+  (payload: string) => payload,
+  async (payload: string) => payload,
+)
+String(con.send('abc').id) // Task(desc=[[abc]])
+```
+
+`desc` 的返回值会原样放进 `[[...]]`；例如返回 `` `task ${payload}` `` 时，字符串是 `Task(desc=[[task abc]])`。
+
+`TaskID` 是对象而不再是 Symbol，因此可以作为旧环境的 `WeakMap` key。字符串表示用于调试；不要对它做 JSON 序列化：
+
+```ts
+JSON.stringify(sent.id) // 抛 ConveyorError('TaskID cannot be serialized')
+```
+
+`TaskID` 是对象，不能用 `Symbol` 或其他自定义值伪造；查询和退休时应始终使用 `SentTask.id`、`Task.id` 或 processor 的 `options.id`。
+
 ---
 
 ## 配置
@@ -334,8 +363,18 @@ timer.cancel()
 
 ```ts
 Conveyor<Payload, ProcessorReturn, C extends string = never>(
+  desc: (payload: Payload) => string,
   processor: (payload: Payload, options: ProcessorOptions<C>) => Promise<ProcessorReturn>
 ): ConveyorInstance<Payload, ProcessorReturn, C>
+
+Conveyor<Payload, ProcessorReturn, C extends string = never>(
+  processor: (payload: Payload, options: ProcessorOptions<C>) => Promise<ProcessorReturn>
+): ConveyorInstance<Payload, ProcessorReturn, C>
+
+type TaskID = Readonly<{
+  toString(): string
+  toJSON(): never
+}>
 ```
 
 常用导出：
