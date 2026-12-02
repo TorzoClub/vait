@@ -1,5 +1,5 @@
 import { ReentrancyGuard, removeByItem } from './internal/utils'
-import { Reference } from './ref'
+import { Reference } from './reference'
 import { Wait } from './wait'
 
 export type Handler<P> = (payload: P) => void

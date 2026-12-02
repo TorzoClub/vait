@@ -1,5 +1,5 @@
 import { ReentrancyGuard } from './internal/utils'
-import { Reference } from './ref'
+import { Reference } from './reference'
 
 export type MemoryChecker<V> = (v: V) => void
 

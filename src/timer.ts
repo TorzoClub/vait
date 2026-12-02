@@ -1,4 +1,4 @@
-import { Reference } from './ref'
+import { Reference } from './reference'
 
 export type TimerState = 'idle' | 'running' | 'canceled' | 'fired'
 

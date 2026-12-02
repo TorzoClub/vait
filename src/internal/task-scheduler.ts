@@ -1,5 +1,5 @@
 import { Memory } from "../memory"
-import { Reference } from "../ref"
+import { Reference } from "../reference"
 import { CheckNonNegativeLimit } from "./utils"
 
 export type TaskQueue<T> = Readonly<{

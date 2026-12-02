@@ -1,4 +1,4 @@
-import { Reference } from './ref'
+import { Reference } from './reference'
 
 function expectVoid(value: void) {
   expect(value).toBeUndefined()

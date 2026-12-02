@@ -6,7 +6,7 @@ import {
 import { CheckNonNegativeLimit } from './internal/utils'
 import { Memory } from './memory'
 import { OuterPromise } from './outer-promise'
-import { Reference } from './ref'
+import { Reference } from './reference'
 import { Signal } from './signal'
 import { TaskScheduler, type TaskQueue } from './internal/task-scheduler'
 
