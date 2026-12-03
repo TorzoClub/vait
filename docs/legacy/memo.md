@@ -10,7 +10,7 @@
 - 生命周期较重：watch / validator 动态增删、`forward`、`WithValidating` 的代理层、`ChangedSignal` 的隐式转发，都会把多个行为耦合在一个容器里；
 - 新设计把职责拆开：`Reference` 只负责原始可变引用，`Memory` 负责有校验、可回调的安全更新，`Signal` 负责显式订阅。相比 `Memo` 的隐式钩子与代理，组合方式更直接。
 
-`Memo` 的行为和 API 未改动；迁移映射见 [迁移与变更记录](../migration.md)。
+`Memo` 的行为和 API 未改动；迁移映射见 [从 v4 迁移到 v5](../migration-from-v4.md)。
 
 
 ```ts

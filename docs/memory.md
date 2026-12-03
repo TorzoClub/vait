@@ -207,7 +207,7 @@ memory.get() // 1
 
 ## 与 Memo 的迁移
 
-Memo 已归入 Legacy，详见 [Memo（Legacy）](./legacy/memo.md) 与 [迁移与变更记录](./migration.md)。
+Memo 已归入 Legacy，详见 [Memo（Legacy）](./legacy/memo.md) 与 [从 v4 迁移到 v5](./migration-from-v4.md)。
 
 | Memo | Memory / Reference 替代 |
 | --- | --- |

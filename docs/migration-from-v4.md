@@ -1,8 +1,8 @@
-# 迁移与变更记录
+# 从 v4 迁移到 v5
 
-本页以提交 `fe5cac2091b38517c8c0a1b6042bd73c776f53f4`（`package.json` 版本 `4.3.0`）为基准，记录当前 `5.0.0` 的差异。
+本页以提交 `fe5cac2091b38517c8c0a1b6042bd73c776f53f4`（`package.json` 版本 `4.3.0`）为基准，记录升级到 v5（`5.0.0`）的差异。
 
-`5.0.0` 尚未正式发布；本页不记录只在未发布开发过程中出现过的中间 API，也不为更早版本提供逐项迁移表。升级时以当前文档和 `src/index.ts` 的导出为准。
+本页覆盖 `4.3.0` 与 `5.0.0` 之间的公开 API 差异，不记录开发过程中的中间版本，也不为更早版本提供逐项迁移表；升级时以 v5 的文档和 `src/index.ts` 的导出为准。
 
 ---
 
@@ -129,7 +129,7 @@ import { Memo } from 'vait/legacy'
 - **`Reference`**：最小可变引用。详见 [`Reference`](./reference.md)。
 - **`Memory`**：带 checker、`onUpdated` 和重入保护的状态容器。详见 [`Memory`](./memory.md)。
 
-4.3.0 没有 `Conveyor` / `Executor`，因此不存在 `setValve`、`abort_signal`、`destroy`、`setWaitingTimeout` 等旧接口的迁移；这些名称只在未发布的开发过程中出现过，不属于从 4.3.0 升级的迁移路径。
+4.3.0 没有 `Conveyor` / `Executor`，因此不存在 `setValve`、`abort_signal`、`destroy`、`setWaitingTimeout` 等旧接口的迁移；这些名称只出现在早期开发版本中，不属于 `4.3.0 → 5.0.0` 的迁移路径。
 
 ### Conveyor TaskHandle
 
@@ -216,7 +216,7 @@ String(con.send('abc').handle) // ConveyorTask(desc=[[N/A]])
 ## 工程与版本说明
 
 - 基准版本：提交 `fe5cac2091b38517c8c0a1b6042bd73c776f53f4` 的 `package.json` 为 `4.3.0`。
-- 当前 `package.json` 版本为 `5.0.0`，尚未正式发布；仓库中的 git tag 可能滞后，不应用 tag 判断当前开发版本。
+- v5 的首个发布版本为 `5.0.0`；npm 上的实际版本以 registry 为准，仓库中的 git tag 可能滞后。
 - 包改为 `"type": "module"`：ESM 是默认格式，CJS 产物使用显式 `.cjs` 扩展名。
 - `package.json` 的 `exports` 暴露 `.` 与 `./legacy`；Legacy 模块通过 `vait/legacy` 导入，不再从包入口导出。
 - 使用 `types` 字段指向 `./types/index.d.ts`；`vait/legacy` 的类型通过 `exports` 解析。构建后会为 ESM 声明补 `.js` 扩展名、为 CJS 声明生成 `.d.cts`，兼容 Node16/NodeNext 的两种模块解析。
@@ -224,4 +224,4 @@ String(con.send('abc').handle) // ConveyorTask(desc=[[N/A]])
 - 构建与测试工具链从 Jest / Rollup / TypeScript 5 / ESLint 8 迁移到 Vitest / Vite / TypeScript 7 / ESLint 10。
 - `package.json` 声明运行时 `engines.node >= 20`，构建目标为 ECMAScript 2023；构建和测试需要 Node.js ≥ 22.12。
 - `dist/` 与 `types/` 是构建产物，不提交到仓库；本地使用或发布前需要执行 `npm run build`。
-- 本页同时承担当前 `5.0.0` 相对 `4.3.0` 的变更记录；不单独维护根级 `CHANGELOG.md`。
+- 本页承担 `4.3.0 → 5.0.0` 的变更记录；不单独维护根级 `CHANGELOG.md`。
