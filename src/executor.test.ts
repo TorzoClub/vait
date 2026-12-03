@@ -154,3 +154,122 @@ describe('Executor', () => {
     expect(() => executor.setCapacity(Infinity)).not.toThrow()
   })
 })
+
+describe('Executor allDone / capacity', () => {
+  test('getCapacity 返回当前容量', () => {
+    const executor = Executor({ capacity: 2 })
+    expect(executor.getCapacity()).toBe(2)
+    executor.setCapacity(4)
+    expect(executor.getCapacity()).toBe(4)
+    executor.setCapacity(0)
+    expect(executor.getCapacity()).toBe(0)
+  })
+
+  test('allDone 等待所有已入队任务结束', async () => {
+    const executor = Executor({ capacity: 2 })
+    const gates = [deferred(), deferred(), deferred()]
+    const started: number[] = []
+    const tasks = gates.map((gate, i) => executor(async () => {
+      started.push(i)
+      await gate.promise
+      return i
+    }))
+
+    let done = false
+    const all_done = executor.allDone().then(() => { done = true })
+
+    await nextMicrotask()
+    expect(started).toEqual([0, 1])
+    expect(done).toBe(false)
+
+    gates[0].resolve(undefined)
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(started).toEqual([0, 1, 2])
+    expect(done).toBe(false)
+
+    gates[1].resolve(undefined)
+    gates[2].resolve(undefined)
+    await all_done
+
+    expect(done).toBe(true)
+    expect(await Promise.all(tasks)).toEqual([0, 1, 2])
+  })
+
+  test('allDone 会等待 capacity 0 时排队的任务', async () => {
+    const executor = Executor({ capacity: 0 })
+    const gate = deferred()
+    let done = false
+
+    const task = executor(async () => {
+      await gate.promise
+    })
+    const all_done = executor.allDone().then(() => { done = true })
+
+    await nextMicrotask()
+    expect(done).toBe(false)
+
+    executor.setCapacity(1)
+    gate.resolve(undefined)
+
+    await all_done
+    expect(done).toBe(true)
+    await task
+  })
+
+  test('allDone 不会因为任务失败而拒绝', async () => {
+    const executor = Executor({ capacity: 1 })
+    const error = new Error('boom')
+
+    const failure = executor(async () => {
+      throw error
+    })
+    const success = executor(async () => 'ok')
+    const all_done = executor.allDone()
+
+    await expect(failure).rejects.toBe(error)
+    await expect(success).resolves.toBe('ok')
+    await expect(all_done).resolves.toBeUndefined()
+  })
+
+  test('allDone 会包含等待期间新入队的任务', async () => {
+    const executor = Executor({ capacity: 1 })
+    const gate = deferred()
+    let second_done = false
+
+    const first = executor(async () => {
+      await gate.promise
+    })
+    const all_done = executor.allDone()
+    const second = executor(async () => {
+      second_done = true
+    })
+
+    gate.resolve(undefined)
+    await all_done
+    expect(second_done).toBe(true)
+    await Promise.all([first, second])
+  })
+
+  test('allDone 在空闲时立即完成，且支持多个等待者', async () => {
+    const executor = Executor()
+
+    await expect(executor.allDone()).resolves.toBeUndefined()
+
+    const gate = deferred()
+    const task = executor(async () => { await gate.promise })
+    const first = executor.allDone()
+    const second = executor.allDone()
+
+    gate.resolve(undefined)
+    await Promise.all([first, second])
+    await task
+  })
+
+  test('支持同步任务函数', async () => {
+    const executor = Executor({ capacity: 1 })
+
+    expect(await executor(() => 42)).toBe(42)
+    await expect(executor(() => { throw new Error('sync') })).rejects.toThrow('sync')
+    await expect(executor.allDone()).resolves.toBeUndefined()
+  })
+})

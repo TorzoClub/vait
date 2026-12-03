@@ -6,7 +6,7 @@ import { Executor } from 'vait'
 
 `Executor` 是一个轻量的并发批处理工具：
 
-- 每次调用 `executor(taskFunc)` 提交一个 `() => Promise<R>`；
+- 每次调用 `executor(taskFunc)` 提交一个同步或异步任务；
 - 任务按 FIFO 排队；
 - 同时执行数量不超过 `capacity`；
 - 返回普通 `Promise<R>`。
@@ -42,8 +42,12 @@ type ExecutorOptions = Readonly<{
   capacity?: number
 }>
 
-type Executor = (<R>(taskFunc: () => Promise<R>) => Promise<R>) & {
+type TaskFn<R> = (() => Promise<R>) | (() => R)
+
+type Executor = (<R>(taskFunc: TaskFn<R>) => Promise<R>) & {
+  getCapacity(): number
   setCapacity(n: number): void
+  allDone(): Promise<void>
 }
 
 function Executor(options?: ExecutorOptions): Executor
@@ -78,6 +82,14 @@ const value = await execute(async () => {
 - 一个任务失败不会影响队列中的后续任务；
 - 任务可以同步抛错，也会被转换成 rejection。
 
+### getCapacity
+
+```ts
+execute.getCapacity() // 当前容量
+```
+
+返回当前并发上限，包含构造时传入的 `capacity` 和后续 `setCapacity` 的结果。
+
 ### setCapacity
 
 ```ts
@@ -87,6 +99,31 @@ execute.setCapacity(5)
 - 提高 capacity 会立即补位；
 - 降低 capacity 不会打断已经运行的任务，只会限制后续派发；
 - `capacity` 为 `0` 时任务继续排队，直到再次提高。
+
+### allDone
+
+```ts
+const ex = Executor({ capacity: 3 })
+
+for (const item of arr) {
+  ex(async () => {
+    await work(item)
+  })
+}
+
+await ex.allDone()
+console.log('all done')
+```
+
+`allDone()` 等待当前 Executor 的 active 与 pending 都归零：
+
+- 已入队但还没开始的任务也会等待；
+- 任务失败不会让 `allDone()` reject，失败仍然通过各自返回的 Promise 处理；
+- 空闲时调用会立即 resolve；
+- 多个等待者可以同时等待；
+- 当前空闲后再提交的任务，不属于已经开始的 `allDone()` 等待范围。
+
+不要在正在执行的任务内部 `await executor.allDone()`：该任务本身也是 active，会等待自己结束，形成死锁。
 
 ---
 
@@ -138,6 +175,7 @@ await execute(async () => {
 | 普通 Promise 结果 | 支持 | `SentTask.getResult()` |
 | 并发容量 | 支持 | 支持 |
 | FIFO 排队 | 支持 | 支持 |
+| 等待全部完成 | `allDone()` | 逐个 `getResultByHandle` / 结果 Promise |
 | 积压上限 / overflow | 不支持 | 支持 |
 | TaskHandle / 状态查询 | 不支持 | 支持 |
 | retire / retire_signal | 不支持 | 支持 |

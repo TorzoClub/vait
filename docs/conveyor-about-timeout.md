@@ -20,10 +20,7 @@ const timer = Timer(Date.now, () => {
 })
 timer.reset(5_000)
 
-sent.getResult().then(
-  () => timer.cancel(),
-  () => timer.cancel(),
-)
+sent.getResult().finally(timer.cancel)
 ```
 
 - `Timer` 在 `reset(ms)` 后才开始计时；
@@ -48,16 +45,9 @@ con = Conveyor(async (payload, { handle }) => {
   })
   timer.reset(5_000)
 
-  con.getResultByHandle(handle).then(
-    () => timer.cancel(),
-    () => timer.cancel(),
-  )
+  con.getResultByHandle(handle).finally(timer.cancel)
 
-  try {
-    return await doWork(payload)
-  } finally {
-    timer.cancel()
-  }
+  await doWork(payload)
 })
 ```
 
