@@ -47,7 +47,7 @@ type TaskFn<R> = (() => Promise<R>) | (() => R)
 type Executor = (<R>(taskFunc: TaskFn<R>) => Promise<R>) & {
   getCapacity(): number
   setCapacity(n: number): void
-  allDone(): Promise<void>
+  waitIdle(): Promise<void>
 }
 
 function Executor(options?: ExecutorOptions): Executor
@@ -100,7 +100,7 @@ execute.setCapacity(5)
 - 降低 capacity 不会打断已经运行的任务，只会限制后续派发；
 - `capacity` 为 `0` 时任务继续排队，直到再次提高。
 
-### allDone
+### waitIdle
 
 ```ts
 const ex = Executor({ capacity: 3 })
@@ -111,19 +111,19 @@ for (const item of arr) {
   })
 }
 
-await ex.allDone()
+await ex.waitIdle()
 console.log('all done')
 ```
 
-`allDone()` 等待当前 Executor 的 active 与 pending 都归零：
+`waitIdle()` 等待当前 Executor 的 active 与 pending 都归零：
 
 - 已入队但还没开始的任务也会等待；
-- 任务失败不会让 `allDone()` reject，失败仍然通过各自返回的 Promise 处理；
+- 任务失败不会让 `waitIdle()` reject，失败仍然通过各自返回的 Promise 处理；
 - 空闲时调用会立即 resolve；
 - 多个等待者可以同时等待；
-- 当前空闲后再提交的任务，不属于已经开始的 `allDone()` 等待范围。
+- 当前空闲后再提交的任务，不属于已经开始的 `waitIdle()` 等待范围。
 
-不要在正在执行的任务内部 `await executor.allDone()`：该任务本身也是 active，会等待自己结束，形成死锁。
+不要在正在执行的任务内部 `await executor.waitIdle()`：该任务本身也是 active，会等待自己结束，形成死锁。
 
 ---
 
@@ -175,7 +175,7 @@ await execute(async () => {
 | 普通 Promise 结果 | 支持 | `SentTask.getResult()` |
 | 并发容量 | 支持 | 支持 |
 | FIFO 排队 | 支持 | 支持 |
-| 等待全部完成 | `allDone()` | 逐个 `getResultByHandle` / 结果 Promise |
+| 等待全部完成 | `waitIdle()` | 逐个 `getResultByHandle` / 结果 Promise |
 | 积压上限 / overflow | 不支持 | 支持 |
 | TaskHandle / 状态查询 | 不支持 | 支持 |
 | retire / retire_signal | 不支持 | 支持 |

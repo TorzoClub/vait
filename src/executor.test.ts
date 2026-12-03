@@ -155,7 +155,7 @@ describe('Executor', () => {
   })
 })
 
-describe('Executor allDone / capacity', () => {
+describe('Executor waitIdle / capacity', () => {
   test('getCapacity 返回当前容量', () => {
     const executor = Executor({ capacity: 2 })
     expect(executor.getCapacity()).toBe(2)
@@ -165,7 +165,7 @@ describe('Executor allDone / capacity', () => {
     expect(executor.getCapacity()).toBe(0)
   })
 
-  test('allDone 等待所有已入队任务结束', async () => {
+  test('waitIdle 等待所有已入队任务结束', async () => {
     const executor = Executor({ capacity: 2 })
     const gates = [deferred(), deferred(), deferred()]
     const started: number[] = []
@@ -176,7 +176,7 @@ describe('Executor allDone / capacity', () => {
     }))
 
     let done = false
-    const all_done = executor.allDone().then(() => { done = true })
+    const idle_done = executor.waitIdle().then(() => { done = true })
 
     await nextMicrotask()
     expect(started).toEqual([0, 1])
@@ -189,13 +189,13 @@ describe('Executor allDone / capacity', () => {
 
     gates[1].resolve(undefined)
     gates[2].resolve(undefined)
-    await all_done
+    await idle_done
 
     expect(done).toBe(true)
     expect(await Promise.all(tasks)).toEqual([0, 1, 2])
   })
 
-  test('allDone 会等待 capacity 0 时排队的任务', async () => {
+  test('waitIdle 会等待 capacity 0 时排队的任务', async () => {
     const executor = Executor({ capacity: 0 })
     const gate = deferred()
     let done = false
@@ -203,7 +203,7 @@ describe('Executor allDone / capacity', () => {
     const task = executor(async () => {
       await gate.promise
     })
-    const all_done = executor.allDone().then(() => { done = true })
+    const idle_done = executor.waitIdle().then(() => { done = true })
 
     await nextMicrotask()
     expect(done).toBe(false)
@@ -211,12 +211,12 @@ describe('Executor allDone / capacity', () => {
     executor.setCapacity(1)
     gate.resolve(undefined)
 
-    await all_done
+    await idle_done
     expect(done).toBe(true)
     await task
   })
 
-  test('allDone 不会因为任务失败而拒绝', async () => {
+  test('waitIdle 不会因为任务失败而拒绝', async () => {
     const executor = Executor({ capacity: 1 })
     const error = new Error('boom')
 
@@ -224,14 +224,14 @@ describe('Executor allDone / capacity', () => {
       throw error
     })
     const success = executor(async () => 'ok')
-    const all_done = executor.allDone()
+    const idle_done = executor.waitIdle()
 
     await expect(failure).rejects.toBe(error)
     await expect(success).resolves.toBe('ok')
-    await expect(all_done).resolves.toBeUndefined()
+    await expect(idle_done).resolves.toBeUndefined()
   })
 
-  test('allDone 会包含等待期间新入队的任务', async () => {
+  test('waitIdle 会包含等待期间新入队的任务', async () => {
     const executor = Executor({ capacity: 1 })
     const gate = deferred()
     let second_done = false
@@ -239,26 +239,26 @@ describe('Executor allDone / capacity', () => {
     const first = executor(async () => {
       await gate.promise
     })
-    const all_done = executor.allDone()
+    const idle_done = executor.waitIdle()
     const second = executor(async () => {
       second_done = true
     })
 
     gate.resolve(undefined)
-    await all_done
+    await idle_done
     expect(second_done).toBe(true)
     await Promise.all([first, second])
   })
 
-  test('allDone 在空闲时立即完成，且支持多个等待者', async () => {
+  test('waitIdle 在空闲时立即完成，且支持多个等待者', async () => {
     const executor = Executor()
 
-    await expect(executor.allDone()).resolves.toBeUndefined()
+    await expect(executor.waitIdle()).resolves.toBeUndefined()
 
     const gate = deferred()
     const task = executor(async () => { await gate.promise })
-    const first = executor.allDone()
-    const second = executor.allDone()
+    const first = executor.waitIdle()
+    const second = executor.waitIdle()
 
     gate.resolve(undefined)
     await Promise.all([first, second])
@@ -270,6 +270,6 @@ describe('Executor allDone / capacity', () => {
 
     expect(await executor(() => 42)).toBe(42)
     await expect(executor(() => { throw new Error('sync') })).rejects.toThrow('sync')
-    await expect(executor.allDone()).resolves.toBeUndefined()
+    await expect(executor.waitIdle()).resolves.toBeUndefined()
   })
 })

@@ -9,15 +9,15 @@ type TaskFn<R> = (() => Promise<R>) | (() => R)
 export type Executor = (<R>(taskFunc: TaskFn<R>) => Promise<R>) & {
   getCapacity(): number
   setCapacity(n: number): void
-  allDone(): Promise<void>
+  waitIdle(): Promise<void>
 }
 
 type SchedulerTaskFn = () => Promise<void>
 
 export function Executor(options: ExecutorOptions = {}): Executor {
-  const dones = new Set<() => void>()
+  const idle_waiters = new Set<() => void>()
 
-  const isDone = () =>
+  const isIdle = () =>
           (scheduler.active() === 0) && (scheduler.pending() === 0)
 
   const scheduler = TaskScheduler<SchedulerTaskFn>(
@@ -26,10 +26,10 @@ export function Executor(options: ExecutorOptions = {}): Executor {
       const finish = () => {
         release()
 
-        if (isDone()) {
-          const current_dones = [...dones]
-          dones.clear()
-          current_dones.forEach(done => done())
+        if (isIdle()) {
+          const current_idle_waiters = [...idle_waiters]
+          idle_waiters.clear()
+          current_idle_waiters.forEach(done => done())
         }
       }
 
@@ -49,12 +49,12 @@ export function Executor(options: ExecutorOptions = {}): Executor {
   return Object.assign(exec, {
     getCapacity: scheduler.getCapacity,
     setCapacity: scheduler.setCapacity,
-    allDone() {
+    waitIdle() {
       const [p, done] = Wait()
-      if (isDone()) {
+      if (isIdle()) {
         done()
       } else {
-        dones.add(done)
+        idle_waiters.add(done)
       }
       return p
     },
