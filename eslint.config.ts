@@ -1,8 +1,9 @@
 import js from '@eslint/js'
+import type { Linter } from 'eslint'
 
 // TypeScript 7 is not supported by typescript-eslint 8.x yet, so ESLint
 // currently only covers JavaScript files. TypeScript is checked by `tsc`.
-export default [
+const config: Linter.Config[] = [
   {
     ignores: [
       'build/**',
@@ -25,3 +26,5 @@ export default [
     },
   },
 ]
+
+export default config

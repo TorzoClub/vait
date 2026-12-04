@@ -13,6 +13,8 @@
     "**/*.md",
     "vite.config.mts",
     "**/*.test.ts",
-    "src/experimental"
+    "src/experimental",
+    "scripts",
+    "eslint.config.ts"
   ]
 }

@@ -31,13 +31,13 @@
   "scripts": {
     "test": "vitest run",
     "test-watch": "vitest",
-    "build:type": "rm -rf types/* && tsc -p ./tsconfig.type.json && node scripts/add-type-extensions.mjs",
+    "build:type": "rm -rf types/* && tsc -p ./tsconfig.type.json && node --experimental-strip-types scripts/add-type-extensions.ts",
     "build:vite:esm": "vite build --mode esm",
     "build:vite:cjs": "vite build --mode cjs",
     "build:vite": "npm run build:vite:esm && npm run build:vite:cjs",
     "build": "npm run build:type && npm run build:vite",
     "runtsc": "tsc --noEmit",
-    "lint": "eslint .",
+    "lint": "eslint . --no-error-on-unmatched-pattern",
     "lint-strict": "npm run lint -- --max-warnings 0"
   },
   "files": [
@@ -56,6 +56,7 @@
     "@types/node": "^22.20.5",
     "@vitest/coverage-v8": "^5.1.0",
     "eslint": "^10.14.0",
+    "jiti": "^2.7.0",
     "typescript": "^7.0.2",
     "vite": "^8.3.8",
     "vitest": "^5.1.0"
