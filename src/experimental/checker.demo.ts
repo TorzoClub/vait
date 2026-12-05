@@ -12,6 +12,12 @@ const describedTwenty = Checker('=', 20).desc('等于20')
 console.log(Checker.run(describedTwenty, 9)) // [false, '等于20']
 console.log(Checker.run(describedTwenty, 20)) // [true, 'is equal 20']
 
+let unknownValue: unknown = 20
+if (isTwenty.is(unknownValue)) {
+  const narrowed: number = unknownValue
+  console.log(narrowed)
+}
+
 const assertTask = Checker.toValidator(isTwenty)
 try {
   assertTask(9)
@@ -64,7 +70,7 @@ const arrayItemSchema = Checker('array_item', isTwenty)
 console.log(Checker.run(arrayItemSchema, [20, 20]))
 console.log(Checker.run(arrayItemSchema, [20, 9]))
 
-const checkNonEmpty = Checker('需要是 string 类型且非空', value => (
+const checkNonEmpty = Checker<string>('需要是 string 类型且非空', value => (
   typeof value === 'string' && value.trim().length !== 0
 ))
 console.log(Checker.run(checkNonEmpty, 'hello'))

@@ -11,5 +11,7 @@
 
 - `state.ts`：StateMachine / StateEffect 原型；
 - `traffic.ts`：将 generator 路由到多个 Conveyor；
-- `checker.ts`：Checker / Checker.run / Checker.toValidator / Checker.isChecker 校验器原型，支持 `.desc()` 覆盖失败描述；
+- `checker.ts`：Checker / Checker.run / Checker.toValidator / Checker.isChecker 校验器原型，支持 `.is()` 类型收窄和 `.desc()` 覆盖失败描述；
 - `checker.demo.ts`：Checker 的示例用法，包含对象/数组/函数值比较等边界情况。
+
+自定义 `Checker` 必须显式提供类型参数，例如 `Checker<boolean>('custom', predicate)`；省略时推导不出具体类型，`is()` 会被禁用。

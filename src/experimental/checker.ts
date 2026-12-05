@@ -9,11 +9,30 @@ export type Checker<T = unknown> = (
   (value: T) => CheckResult
 ) & {
   readonly [$_IsChecker]: true
+  /** 仅返回是否通过，不产生消息；可作为类型收窄谓词。 */
+  is(value: unknown): value is T
   /** 覆盖失败消息；成功消息仍使用具体检查结果。 */
   desc(description: string): Checker<T>
 }
 
 export type CompareOperator = '=' | '!=' | '<' | '<=' | '>' | '>='
+
+// 自定义 Checker 必须显式提供具体类型，避免推导成 unknown。
+type CheckerValue =
+  | string
+  | number
+  | boolean
+  | bigint
+  | symbol
+  | object
+  | null
+  | undefined
+  | void
+
+// 未显式传入 T 时会推导成 CheckerValue；此时禁用 .is()，避免误收窄。
+type CustomChecker<T extends CheckerValue> = Checker<T> & (
+  CheckerValue extends T ? { readonly is: never } : unknown
+)
 
 export class CheckerError extends Error {
   constructor(message: string, opts?: { cause?: unknown }) {
@@ -210,6 +229,9 @@ function makeChecker<T>(
 
   return Object.assign(checker, {
     [$_IsChecker]: true as const,
+    is(value: unknown): value is T {
+      return run(value as T)[0]
+    },
     desc(next_description: string) {
       return makeChecker(run, next_description)
     },
@@ -314,7 +336,7 @@ function makeCheckerFromArgs(
     return makeCustomChecker(
       String(operator),
       expected as (value: unknown) => boolean,
-    ) as Checker<never>
+    ) as unknown as Checker<never>
   }
   if (
     operator === '=' || operator === '!=' ||
@@ -336,7 +358,10 @@ export type CheckerFactory = {
     schema: Record<string, unknown>,
   ): Checker<Record<string, unknown>>
   <T>(operator: 'array_item', item_checker: Checker<T>): Checker<readonly T[]>
-  <T>(message: string, predicate: (value: T) => boolean): Checker<T>
+  <T extends CheckerValue>(
+    message: string,
+    predicate: (value: NoInfer<T>) => boolean,
+  ): CustomChecker<T>
   combine<T>(...checkers: readonly Checker<T>[]): Checker<T>
   run<T>(checker: Checker<T>, value: T): CheckResult
   toValidator<T>(checker: Checker<T>): (value: T) => T
@@ -378,5 +403,5 @@ function toValidator<T>(checker: Checker<T>): (value: T) => T {
 export const Checker: CheckerFactory = Object.assign(
   (operator: unknown, expected?: unknown) => makeCheckerFromArgs(operator, expected),
   { combine, run, toValidator, isChecker },
-) as CheckerFactory
+) as unknown as CheckerFactory
 
