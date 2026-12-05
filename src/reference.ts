@@ -1,6 +1,6 @@
 export type Reference<V> = Readonly<{
-  get(): V,
-  mutate(v: V): void,
+  get(): V
+  mutate(v: V): void
 }>
 
 export function Reference<V>(current: V): Reference<V> {
