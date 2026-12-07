@@ -1,4 +1,5 @@
 import { Reference } from './reference'
+import { Wait } from './wait'
 
 export type TimerState = 'idle' | 'running' | 'canceled' | 'fired'
 
@@ -147,5 +148,24 @@ export function Timer(
         /* v8 ignore stop */
       }
     },
+  }
+}
+
+export namespace Timer {
+  /** 启动一次计时，返回取消函数。 */
+  export function timeout(
+    time: number,
+    callback: () => any,
+  ): () => void {
+    const timer = Timer(Date.now, callback)
+    timer.reset(time)
+    return timer.cancel
+  }
+
+  /** 等待指定时间后 resolve。 */
+  export function wait(time: number): Promise<void> {
+    const [waiting, done] = Wait()
+    timeout(time, done)
+    return waiting
   }
 }

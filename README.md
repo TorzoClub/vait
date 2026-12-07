@@ -3,7 +3,7 @@
 异步编程的实用工具集，主要覆盖三类能力：
 
 - **任务编排与并发**：`Conveyor`、`Executor`
-- **Promise 与等待**：`OuterPromise`、`Wait`、`Timer`、`timeout`、`nextMicrotask`
+- **Promise 与等待**：`OuterPromise`、`Wait`、`Timer`、`nextMicrotask`
 - **信号与状态**：`Signal`、`Reference`、`Memory`
 
 `Queue`、`QueuePool`、`Sequence`、`Concurrent`、`concurrency`、`concurrentMap` 归为 Legacy，改为从 `vait/legacy` 子路径导入，例如 `import { Queue } from 'vait/legacy'`；`Memo`、`WithValidating`、`ChangedSignal` 也归为 Legacy、从 `vait/legacy` 导入，新代码使用 `Reference` / `Memory` / `Signal`；`CreateContext`、`Event` 为 Deprecated，不再从入口导出。稳定性定义和完整目录见 [文档索引](./docs/README.md)。
@@ -43,13 +43,13 @@ if (result.scene === 'done') {
 ### 批量执行：Executor
 
 ```ts
-import { Executor, timeout } from 'vait'
+import { Executor, Timer } from 'vait'
 
 const executor = Executor({ capacity: 3 })
 
 const result = await Promise.all(
   [1, 2, 3, 4, 5].map(n => executor(async () => {
-    await timeout(100)
+    await Timer.wait(100)
     return n * 2
   }))
 )

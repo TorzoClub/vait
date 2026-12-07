@@ -1,4 +1,4 @@
-import { OuterPromise } from './outer-promise'
+import { OuterPromise } from '../outer-promise'
 
 export function timeout(ms: number): Promise<void> {
   const [resolve, , waiting] = OuterPromise<void>()

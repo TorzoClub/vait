@@ -65,8 +65,9 @@ timer.cancel()
 
 - `Timer(ms, fn)` 不再支持；旧的 `CancelTimer` 类型也已移除。
 - 当前 `Timer` 支持 `reset` / `cancel` / `countdown` / `elapsedTime`，并导出 `TimerState`。
+- 新增静态方法 `Timer.timeout(ms, callback)` 和 `Timer.wait(ms)`：前者返回取消函数，后者返回 `Promise<void>`。
 - `cancel` 后可以再次 `reset` 重新开始；`fired` 之后再调用 `reset` 会抛错。状态和参数校验详见 [`Timer`](./timer.md)。
-- `timeout` 只保留简单延时；`rejectTimeout` / `TimeoutRejected` 已移除，复杂超时控制改用 `Timer`。
+- `timeout(ms)` 已移入 Legacy，需要时从 `vait/legacy` 导入；新代码使用 `Timer.wait(ms)`。`rejectTimeout` / `TimeoutRejected` 已移除。
 
 ### OutterPromise → OuterPromise
 
@@ -112,9 +113,9 @@ import { Queue } from 'vait/legacy'
 import { Memo } from 'vait/legacy'
 ```
 
-`vait/legacy` 覆盖所有 Legacy 导出，包括 `Queue`、`QueueSignal`、`QueueError`、`QueueWithSignal`、`QueueWithPayload`、`WithPayload`、`runTask`、`QueuePool`、`Sequence`、`Concurrent`、`concurrency`、`concurrentMap`、`Memo`、`MemoError`、`MemoGetter`、`MemoSetter`、`MemoLike`、`WithValidating`、`ChangedSignal` 和 `appendTypedFunc`。
+`vait/legacy` 覆盖所有 Legacy 导出，包括 `Queue`、`QueueSignal`、`QueueError`、`QueueWithSignal`、`QueueWithPayload`、`WithPayload`、`runTask`、`QueuePool`、`Sequence`、`Concurrent`、`concurrency`、`concurrentMap`、`Memo`、`MemoError`、`MemoGetter`、`MemoSetter`、`MemoLike`、`WithValidating`、`ChangedSignal`、`timeout` 和 `appendTypedFunc`。
 
-`Signal`、`Wait`、`timeout` 等 Stable API 仍从 `vait` 导入。
+`Signal`、`Wait`、`Timer` 等 Stable API 仍从 `vait` 导入；`timeout` 已归入 Legacy。
 
 当前 `package.json` 的 `exports` 只暴露 `.` 和 `./legacy`；如果曾直接引用 `vait/src/...` 的内部路径，需要改用 `vait` 或 `vait/legacy`。
 

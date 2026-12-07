@@ -11,13 +11,15 @@ import {
   type MemoryChecker,
   type TriggerResult,
 } from './index'
-import { Memo, Queue } from './legacy'
+import { Memo, Queue, timeout as legacy_timeout } from './legacy'
 import * as main from './index'
 
 describe('public entry', () => {
   test('Legacy 不再从主入口导出', () => {
     expect('Queue' in main).toBe(false)
     expect('Memo' in main).toBe(false)
+    expect('timeout' in main).toBe(false)
+    expect(typeof legacy_timeout).toBe('function')
   })
 
   test('导出稳定入口与 Legacy 入口', () => {

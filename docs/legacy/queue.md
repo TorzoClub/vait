@@ -9,7 +9,8 @@
 
 ```ts
 import { Queue, QueueSignal, WithPayload, runTask } from 'vait/legacy'
-import { timeout, Wait } from 'vait'
+import { Wait } from 'vait'
+import { timeout } from 'vait/legacy'
 ```
 
 ---

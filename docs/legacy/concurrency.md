@@ -7,7 +7,7 @@
 
 ```ts
 import { concurrency, concurrentMap } from 'vait/legacy'
-import { timeout } from 'vait'
+import { timeout } from 'vait/legacy'
 ```
 
 > 示例只展示 API 用法，省略完整上下文。

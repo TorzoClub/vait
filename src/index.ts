@@ -8,7 +8,6 @@ export {
 } from './signal'
 export type { Handler, Handlers, TriggerResult } from './signal'
 export * from './timer'
-export * from './timeout'
 export * from './next-microtask'
 export * from './reference'
 export * from './memory'

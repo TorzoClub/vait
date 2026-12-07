@@ -81,7 +81,7 @@ await Signal.wait(pool.signal.ALL_DONE)
 ## 暂停与恢复
 
 ```ts
-import { timeout } from 'vait'
+import { timeout } from 'vait/legacy'
 
 pool.addTask(1, () => timeout(50))
 pool.pause()

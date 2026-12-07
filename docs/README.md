@@ -15,7 +15,7 @@
 | --- | --- |
 | 一次性、逻辑各不相同的 async 批处理 | [`Executor`](./executor.md) |
 | 长期同构任务、背压、retire、结构化结果 | [`Conveyor`](./conveyor.md) |
-| Promise 桥接、等待、简单延时 | [`Wait` / `OuterPromise` / `timeout`](./primitives.md) |
+| Promise 桥接、等待、简单延时 | [`Wait` / `OuterPromise`](./primitives.md) / [`Timer.wait`](./timer.md) |
 | 可取消、可查询、可调整的定时器 | [`Timer`](./timer.md) |
 | 状态、订阅、校验 | [`Signal`](./signal.md) / [`Reference`](./reference.md) / [`Memory`](./memory.md) |
 | 维护旧代码 | [Legacy 文档](#legacy) |
@@ -26,9 +26,9 @@
 | 分组 | 文档 | 说明 |
 | --- | --- | --- |
 | 入门 | [安装与调用](./getting-started.md) | 环境、安装、引入、构建 |
-| Stable API | [基础异步原语](./primitives.md) | `OuterPromise`、`Wait`、`nextMicrotask`、`timeout` |
+| Stable API | [基础异步原语](./primitives.md) | `OuterPromise`、`Wait`、`nextMicrotask` |
 | Stable API | [批量执行：Executor](./executor.md) | capacity、FIFO、错误隔离、`waitIdle` |
-| Stable API | [定时器：Timer](./timer.md) | `reset` / `cancel` / `countdown` / `elapsedTime` |
+| Stable API | [定时器：Timer](./timer.md) | 实例 API、`Timer.wait`、`Timer.timeout` |
 | Stable API | [信号：Signal](./signal.md) | 订阅、`once`、`wait`、触发结果 |
 | Stable API | [可变引用：Reference](./reference.md) | raw 写入 |
 | Stable API | [可观察状态：Memory](./memory.md) | checker、`onUpdated`、重入保护 |
@@ -41,6 +41,7 @@
 | Legacy | [任务队列：Queue](./legacy/queue.md) | 队列、信号、payload |
 | Legacy | [按 ID 分组：QueuePool](./legacy/queue-pool.md) | 组内串行、暂停与恢复 |
 | Legacy | [可观察状态：Memo](./legacy/memo.md) | `Memo`、`WithValidating`、`ChangedSignal` |
+| Legacy | [简单延时：timeout](./legacy/timeout.md) | `timeout(ms)`、`Promise<void>` |
 | 附录 | [上下文与事件](./deprecated/context-event.md) | Deprecated API |
 | 附录 | [实验场](./experimental.md) | 未定型原型 |
 

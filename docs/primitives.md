@@ -5,7 +5,6 @@ import {
   OuterPromise,
   Wait, WaitingRejected,
   nextMicrotask,
-  timeout,
 } from 'vait'
 ```
 
@@ -97,29 +96,7 @@ await nextMicrotask()
 
 ## Timer
 
-`Timer` 是有状态的单次定时器，完整 API、状态与示例见 [定时器](./timer.md)；这里不再重复。
-
----
-
-## timeout
-
-```ts
-await timeout(1000) // 1 秒后 resolve
-```
-
-**API**
-
-| 函数 | 说明 |
-| --- | --- |
-| `timeout(ms)` | 返回 `Promise<void>`，`ms` 后 resolve |
-
-`timeout` 只适合**简单的一次性延时**：
-
-- 不能取消、不能查询剩余时间、不能修改时长；
-- 内部直接使用 `setTimeout`，不做额外校验；
-- 不需要复杂控制时，它比 `Timer` 更直接。
-
-需要取消、查询进度、动态调整或重复计时时，请使用 [`Timer`](./timer.md)；Conveyor 的超时写法见 [Conveyor 超时写法](./conveyor-about-timeout.md)。
+`Timer` 是有状态的单次定时器，完整 API、状态与示例见 [定时器](./timer.md)；简单延时使用 `Timer.wait(ms)`，这里不重复。旧的 `timeout(ms)` 已移入 [Legacy](./legacy/timeout.md)。
 
 ---
 

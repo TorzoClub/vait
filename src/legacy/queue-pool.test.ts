@@ -2,7 +2,7 @@ import { nextMicrotask } from "../next-microtask"
 import { Queue } from "./queue"
 import { QueuePool } from "./queue-pool"
 import { Signal } from "../signal"
-import { timeout } from "../timeout"
+import { timeout } from "./timeout"
 import { Wait } from "../wait"
 
 test('QueuePool', async () => {

@@ -7,7 +7,7 @@
 
 ```ts
 import { Sequence, Concurrent } from 'vait/legacy'
-import { timeout } from 'vait'
+import { timeout } from 'vait/legacy'
 ```
 
 ---

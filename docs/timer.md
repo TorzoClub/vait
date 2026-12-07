@@ -6,7 +6,7 @@ import { Timer } from 'vait'
 
 `Timer` 是一个有状态的单次定时器：通过 `reset(ms)` 开始计时，`cancel()` 终止，`countdown()` / `elapsedTime()` 查询进度。
 
-> 只需要简单延时，用 [`timeout(ms)`](./primitives.md#timeout)；需要取消、查询进度、动态调整或 Conveyor 超时控制时，使用 `Timer`。
+> 简单延时用 `Timer.wait(ms)`；需要取消、查询进度、动态调整或 Conveyor 超时控制时，使用 `Timer`。旧的 `timeout(ms)` 已移入 [Legacy](./legacy/timeout.md)。
 
 ```ts
 const timer = Timer(Date.now, function onTimeout() {
@@ -40,6 +40,30 @@ export function Timer(
 | `cancel()` | 取消计时并固定 `countdown` / `elapsedTime`；之后可以再次 `reset` 重新开始 |
 | `countdown()` | 距离触发还剩多少时间 |
 | `elapsedTime()` | 从最近一次开始计时经过的时间 |
+
+### Timer.timeout / Timer.wait
+
+```ts
+const cancel = Timer.timeout(1000, () => {
+  console.log('timeout')
+})
+
+cancel() // 取消，回调不再执行
+```
+
+```ts
+await Timer.wait(1000) // 1 秒后 resolve
+```
+
+| 静态方法 | 说明 |
+| --- | --- |
+| `Timer.timeout(ms, callback)` | 启动一次计时，到时调用 `callback`，返回取消函数 |
+| `Timer.wait(ms)` | 返回 `ms` 后 resolve 的 `Promise<void>` |
+
+- 两者的时间参数都使用与 `Timer.reset` 相同的校验规则；
+- `Timer.timeout` 的回调只执行一次；
+- 取消函数等价于对应实例的 `cancel()`；
+- `Timer.wait` 不暴露取消能力，需要取消时直接使用 `Timer.timeout` 或 Timer 实例。
 
 `clock` 是时间源，通常传 `Date.now`；测试可以注入假时钟。内部定时器仍使用 `setTimeout`。
 

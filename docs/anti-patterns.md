@@ -4,23 +4,77 @@
 
 ---
 
-## 用 timeout 做复杂超时
+## 在复杂时序中使用 await Timer.wait
 
 **不推荐**
 
 ```ts
-const timer = timeout(5_000)
-// 无法取消、无法查询剩余时间、无法在任务提前结束时清理
+// 简单看是“给任务加超时”，但任务提前完成时定时器无法取消
+await Promise.race([
+  doWork(),
+  Timer.wait(5_000),
+])
+```
+
+```ts
+// 多段等待中无法取消、查询或重新协调
+await Timer.wait(1_000)
+await doStepA()
+await Timer.wait(1_000)
+await doStepB()
 ```
 
 **原因**
 
-`timeout` 只返回一个 Promise，没有取消、查询或修改能力。任务提前完成时，底层 `setTimeout` 仍会保留到时间结束。
+`Timer.wait(ms)` 适合**简单的一次性延时**。它只返回一个 Promise，无法取消、查询剩余时间或调整时长。
+
+在复杂时序中，单独 `await Timer.wait(ms)` 会遇到：
+
+- 外部取消或任务提前完成时，定时器仍然存活到超时；
+- `Promise.race` 的败方无法清理；
+- 多个等待之间无法共享取消、进度和重试状态；
+- 需要区分“等待超时”和“业务失败”时，没有可查询的 Timer 状态。
+
+Legacy 的 `timeout(ms)` 同样只是简单延时，更不适合复杂时序；新代码不要继续使用它。
 
 **推荐**
 
-需要取消、查询进度、动态调整时使用 [`Timer`](./timer.md)；Conveyor 的超时组合见 [Conveyor 超时写法](./conveyor-about-timeout.md)。
+简单延时可以直接使用：
 
+```ts
+await Timer.wait(1_000)
+```
+
+复杂时序使用 `Timer.timeout` 或 Timer 实例，把取消和状态显式管理起来：
+
+```ts
+const timer = Timer(Date.now, () => {
+  // 超时处理
+})
+timer.reset(1_000)
+
+try {
+  await doWork()
+} finally {
+  timer.cancel() // 任务提前结束时清理
+}
+```
+
+只需要回调式超时、且必须持有取消函数时：
+
+```ts
+const cancel = Timer.timeout(1_000, () => {
+  // 超时处理
+})
+
+try {
+  await doWork()
+} finally {
+  cancel()
+}
+```
+
+详见 [`Timer`](./timer.md)、`Timer.wait` / `Timer.timeout` 的说明，以及 [Legacy timeout](./legacy/timeout.md)。
 
 ---
 

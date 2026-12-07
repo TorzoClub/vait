@@ -4,7 +4,7 @@
 import { vi } from 'vitest'
 import { concurrentMap } from './concurrent-map'
 import { nextMicrotask } from '../next-microtask'
-import { timeout } from '../timeout'
+import { timeout } from './timeout'
 
 test('concurrentMap', async () => {
   const data = 'abcdefghi'.split('')

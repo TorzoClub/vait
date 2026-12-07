@@ -1,5 +1,5 @@
 import assert from 'assert'
-import { timeout } from '../timeout'
+import { timeout } from './timeout'
 import { Wait } from '../wait'
 import { nextMicrotask } from '../next-microtask'
 import { Signal } from '../signal'

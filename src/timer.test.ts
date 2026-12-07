@@ -270,4 +270,51 @@ describe('Timer', () => {
     vi.advanceTimersByTime(5)
     expect(onTimeout).toHaveBeenCalledTimes(1)
   })
+  test('Timer.timeout 到点调用 callback，并返回可取消函数', async () => {
+    const callback = vi.fn()
+    const cancel = Timer.timeout(100, callback)
+
+    expect(cancel).toBeTypeOf('function')
+    expect(callback).not.toHaveBeenCalled()
+
+    await vi.advanceTimersByTimeAsync(99)
+    expect(callback).not.toHaveBeenCalled()
+
+    await vi.advanceTimersByTimeAsync(1)
+    expect(callback).toHaveBeenCalledTimes(1)
+    expect(() => cancel()).not.toThrow()
+  })
+
+  test('Timer.timeout 的 cancel 会阻止 callback', async () => {
+    const callback = vi.fn()
+    const cancel = Timer.timeout(100, callback)
+
+    cancel()
+    await vi.advanceTimersByTimeAsync(100)
+
+    expect(callback).not.toHaveBeenCalled()
+  })
+
+  test('Timer.timeout 非法时间同步抛错', () => {
+    expect(() => Timer.timeout(-1, () => {})).toThrow(RangeError)
+    expect(() => Timer.timeout(Infinity, () => {})).toThrow(TypeError)
+  })
+
+  test('Timer.wait 在指定时间后 resolve', async () => {
+    let done = false
+    const waiting = Timer.wait(100).then(() => { done = true })
+
+    await vi.advanceTimersByTimeAsync(99)
+    expect(done).toBe(false)
+
+    await vi.advanceTimersByTimeAsync(1)
+    await waiting
+    expect(done).toBe(true)
+  })
+
+  test('Timer.wait 非法时间同步抛错', () => {
+    expect(() => Timer.wait(-1)).toThrow(RangeError)
+    expect(() => Timer.wait(NaN)).toThrow(TypeError)
+  })
+
 })

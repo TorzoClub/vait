@@ -1,6 +1,6 @@
 import assert from 'assert'
 import { Queue, QueueSignal, WithPayload, runTask } from './queue'
-import { timeout } from '../timeout'
+import { timeout } from './timeout'
 import { Wait } from '../wait'
 import { Memo } from './memo'
 import { Signal } from '../signal'
