@@ -237,9 +237,28 @@ type RetireSignal<C extends string> = Signal<C> & Readonly<{
 
 ## cleanupConveyor
 
-`cleanupConveyor` 是 `destroy` 的组合替代：暂停 Conveyor，并退休所有 waiting / processing 任务。它不会强制停止 processor，也不会关闭 Conveyor 实例。
+```ts
+import { cleanupConveyor } from 'vait'
 
-完整说明见 [清理：conveyor-helpers](./conveyor-helpers.md#cleanupconveyor)。
+cleanupConveyor(con, cause?)
+```
+
+`cleanupConveyor` 是 `destroy` 的组合替代，依次执行：
+
+1. `con.setCapacity(0)` 暂停派发；
+2. 快照 `getBacklogs()` 与 `getProcessing()`；
+3. 对每个任务调用 `retireOne(handle, { cause })`。
+
+注意：
+
+- 默认 cause 是 `'default'`；
+- 可重复调用；
+- 不会强制停止 processor；
+- **不会关闭 Conveyor**：之后继续 `send` 仍会进入 waiting，重新提高 capacity 才会执行；
+- processor 被 retire 后是否停止，取决于 processor 自己是否正确响应 `retire_signal`；
+- 不再使用实例时应移除引用，而不是把 cleanup 当成 destroy。
+
+超时组合见 [Conveyor 超时写法](./conveyor-about-timeout.md)。
 
 ---
 
@@ -341,12 +360,7 @@ const result = await con.getResultByHandle(handle)
 
 ### 与 timeout / cleanup 的关系
 
-Conveyor 本身不内置 waiting/processing timeout，也没有 `destroy` / `destroyed` 状态。超时和批量清理分开处理：
-
-- `cleanupConveyor`：暂停并退休 waiting / processing 任务；
-- timeout 不提供 helper，使用 [`Timer`](./timer.md) 与 `retireOne` 组合，示例见 [Conveyor 超时写法](./conveyor-about-timeout.md)。
-
-超时最终表现为带用户自定义 cause 的 `retired/...` 结果，不是独立的 `timeout` scene。
+Conveyor 不内置 timeout，也没有 `destroy` / `destroyed` 状态。`cleanupConveyor` 见上文；超时用 [`Timer`](./timer.md) 与 `retireOne` 组合，见 [Conveyor 超时写法](./conveyor-about-timeout.md)。超时最终是带自定义 cause 的 `retired/...` 结果。
 
 ---
 

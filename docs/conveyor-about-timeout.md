@@ -112,3 +112,4 @@ time.watch(ms => {
 - [`Conveyor`](./conveyor.md)
 - [`Timer`](./timer.md)
 - [`Memory`](./memory.md)
+- [反模式与误用](./anti-patterns.md)

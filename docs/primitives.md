@@ -5,7 +5,6 @@ import {
   OuterPromise,
   Wait, WaitingRejected,
   nextMicrotask,
-  Timer,
   timeout,
 } from 'vait'
 ```
@@ -98,17 +97,7 @@ await nextMicrotask()
 
 ## Timer
 
-`Timer(clock, onTimeout)` 是一个有状态的单次定时器：
-
-```ts
-const timer = Timer(Date.now, () => console.log('timeout'))
-timer.reset(1000)
-timer.countdown()
-timer.elapsedTime()
-timer.cancel()
-```
-
-完整的 API、状态、校验规则与示例见 [定时器](./timer.md)。
+`Timer` 是有状态的单次定时器，完整 API、状态与示例见 [定时器](./timer.md)；这里不再重复。
 
 ---
 

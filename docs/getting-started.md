@@ -64,20 +64,19 @@ import { Executor } from './src' // 等价于 ./src/index.ts
 | `npm test` | 运行 Vitest 测试（覆盖率已启用） |
 | `npm run test-watch` | 监听 `src/` 下的测试 |
 | `npm run runtsc` | 类型检查（`tsc --noEmit`，TypeScript 7） |
-| `npm run lint` | ESLint，当前只检查 JavaScript 文件 |
-| `npm run lint-strict` | ESLint，警告也视为错误 |
+| `npm run lint` | ESLint；当前源码为 TypeScript，暂时没有 JS 检查目标 |
+| `npm run lint-strict` | ESLint，警告也视为错误；同样没有 JS 检查目标 |
 | `npm run build:type` | 生成 `types/*.d.ts` 与 `.d.cts`，并补齐相对导入扩展名（兼容 Node16/NodeNext） |
 | `npm run build:vite` | 使用 Vite 打包 ESM（`.esm.js`）与 CJS（`.common.cjs`）产物 |
 | `npm run build` | 依次执行类型生成与打包 |
 
-## 命名与设计约定
+## 通用约定
 
-1. **大写开头的是工厂函数**：`Wait()`、`Signal()`、`Reference()`、`Memory()`、`Timer()`、`Conveyor()` 返回对象或元组；`Executor` 直接返回函数。`Conveyor` 的并发配置方法是 `setCapacity(n)`。`Queue()`、`Memo()`、`Sequence`、`Concurrent` 属于 Legacy，从 `vait/legacy` 导入，同样按此约定。
-2. **小写开头的是普通函数**：`timeout`、`nextMicrotask`、`runTask`、`concurrency`（Legacy）、`concurrentMap`（Legacy）。
-3. **元组返回值按位置解构**：`const [waiting, go] = Wait()`、`const [get, mutate] = Reference.tuple(0)`、`const [resolve, reject, promise] = OuterPromise()`。`Memory` 返回对象，使用 `memory.get()` / `memory.update()`。
-4. **注册监听返回取消函数**：`Signal.receive`、`Signal.once` 返回 `() => void`；`Memory` 通过构造选项 `onUpdated` 接收变更回调，不返回取消函数。Legacy `Memo.watch` / `Memo.addValidator` / `Memo.forward` 的约定保持不变。
-5. **错误策略**：队列和任务池里单个任务失败不会中断整体；`Signal.trigger` 执行全部监听器并返回 `TriggerResult`（监听器错误在 `errors` 中），需要遇到首个错误即停止时使用 `triggerWithFailfast`；在监听器内重入触发同一个 Signal 会抛 `SignalReentrancyError`；`Memory` 的普通 `onUpdated` 回调错误通过 `console.warn` 输出，不回滚已写入的值；`onUpdated` 内重入 `update` 会抛出 `MemoryReenteredError`，普通回调错误仅 `console.warn`；checker 错误保持原样，checker 内重入也抛 `MemoryReenteredError`；`concurrency`（Legacy）采用首个错误向外抛出的语义；`Conveyor` 将 processor 的错误作为 `processor_failure` 结果返回，而不是让 `getResult()` reject；`Executor` 则把任务错误原样 reject。`Conveyor` 不再提供 timeout / destroy / processor 生命周期信号，需要时用 `Timer`、`retireOne` 或 `cleanupConveyor` 组合。
-6. **`task` 不返回 Promise**：`Queue.task`、`QueuePool.addTask` 返回 `void`；需要结果时使用 `runTask`，或使用 `Conveyor.send()` 返回的 `SentTask.getResult()`。
+- **大写开头的是工厂函数**：`Wait()`、`Signal()`、`Reference()`、`Memory()`、`Timer()`、`Conveyor()`；`Executor` 直接返回调度函数。
+- **小写开头的是普通函数**：`timeout`、`nextMicrotask`、`runTask`（Legacy）等。
+- **元组返回值按位置解构**：`const [waiting, go] = Wait()`、`const [get, mutate] = Reference.tuple(0)`、`const [resolve, reject, promise] = OuterPromise()`。
+- **监听和取消**：`Signal.receive` / `Signal.once` 返回取消函数；`Memory` 通过 `onUpdated` 接收通知。
+- 具体错误语义由各模块页面负责，这里不重复展开；常见误用见 [反模式与误用](./anti-patterns.md)。
 
 ## 下一步
 

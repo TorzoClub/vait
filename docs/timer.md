@@ -109,15 +109,4 @@ setTimeout(() => {
 
 ## 与 Conveyor 的关系
 
-`Conveyor` 不再内置 waiting / processing timeout，因此不会创建 Timer。需要超时时，用 `Timer` 与 `retireOne` 组合（完整写法见 [Conveyor 超时写法](./conveyor-about-timeout.md)）：
-
-```ts
-const sent = con.send(payload)
-const timer = Timer(Date.now, () => con.retireOne(sent.handle))
-timer.reset(5_000)
-
-const result = await sent.getResult()
-timer.cancel()
-```
-
-任务结束后记得 `cancel()`；Conveyor 不会替调用方清理这个 Timer。返回结果中的 cause 由 `retireOne` 的参数决定。
+Timer 不绑定 Conveyor。Conveyor 本身不内置 timeout；需要超时时，用 Timer 与 retireOne 组合，完整写法见 [Conveyor 超时写法](./conveyor-about-timeout.md)。
