@@ -74,7 +74,7 @@ import { Executor } from './src' // 等价于 ./src/index.ts
 
 - **大写开头的是工厂函数**：`Wait()`、`Signal()`、`Reference()`、`Memory()`、`Timer()`、`Conveyor()`；`Executor` 直接返回调度函数。
 - **小写开头的是普通函数**：`nextMicrotask`、`runTask`（Legacy）等。
-- **元组返回值按位置解构**：`const [waiting, go] = Wait()`、`const [get, mutate] = Reference.tuple(0)`、`const [resolve, reject, promise] = OuterPromise()`。
+- **元组返回值按位置解构**：`const [waiting, go] = Wait()`、`const [get, mutate, ref] = Reference.tuple(0)`、`const [resolve, reject, promise] = OuterPromise()`。
 - **监听和取消**：`Signal.receive` / `Signal.once` 返回取消函数；`Memory` 通过 `onUpdated` 接收通知。
 - 具体错误语义由各模块页面负责，这里不重复展开；常见误用见 [反模式与误用](./anti-patterns.md)。
 

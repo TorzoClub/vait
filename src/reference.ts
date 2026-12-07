@@ -12,5 +12,5 @@ export function Reference<V>(current: V): Reference<V> {
 
 Reference.tuple = <V>(init_value: V) => {
   const ref = Reference(init_value)
-  return [ref.get, ref.mutate] as const
+  return [ref.get, ref.mutate, ref] as const
 }

@@ -18,16 +18,17 @@ ref.get()      // 1
 | --- | --- |
 | `get(): V` | 读取当前值 |
 | `mutate(v: V): void` | 直接替换当前值，无校验、无通知 |
-| `Reference.tuple(v)` | 返回 `[get, mutate]`，便于解构 |
+| `Reference.tuple(v)` | 返回 `[get, mutate, ref]`，便于解构，同时保留 Reference 实例 |
 
 `mutate` 是同步的普通写入，返回 `undefined`。它只保证 TypeScript 层面的参数类型，不保证值在运行时合法，也不会通知任何订阅者。
 
 ```ts
-const [get, mutate] = Reference.tuple(0)
+const [get, mutate, ref] = Reference.tuple(0)
 
 get()      // 0
 mutate(1)  // undefined
 get()      // 1
+ref.get()  // 1，和 get 共享同一个 Reference
 ```
 
 `get` / `mutate` 都是闭包函数，从对象上解构后仍可独立使用：

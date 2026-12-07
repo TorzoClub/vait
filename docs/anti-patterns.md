@@ -363,6 +363,125 @@ count.mutate(-1) // 没有校验，也没有通知
 
 ---
 
+## 把集合元素逐个包装成 Reference / Memory
+
+**不推荐**
+
+```ts
+const refs = items.map(item => Reference(item))
+```
+
+```ts
+const memories = items.map(item => Memory(item))
+```
+
+**原因**
+
+`Reference` / `Memory` 代表的是**程序的运行状态**，不是给每个数据单元套一层容器。
+
+把数组、列表或对象字段批量转换成 Reference / Memory 会造成：
+
+- 每个元素都有独立实例、闭包和生命周期；
+- 状态被拆散成大量小根节点，难以做整体更新和一致性检查；
+- Memory 会为每个元素分别触发 `onUpdated`，产生中间状态；
+- 遍历、替换、序列化时还要不断拆包；
+- 元素数量增长时，实例数量和内存开销同步增长。
+
+**推荐**
+
+用 Reference / Memory 包住整个数组或对象：
+
+```ts
+const items_ref = Reference(items)
+
+items_ref.mutate([
+  ...items_ref.get(),
+  next_item,
+])
+```
+
+```ts
+const items_memory = Memory(items)
+
+items_memory.update([
+  ...items_memory.get(),
+  next_item,
+])
+```
+
+需要更新数组元素时，保持不可变更新：
+
+```ts
+items_ref.mutate(
+  items_ref.get().map(item => (
+    item.id === target_id ? { ...item, value: next_value } : item
+  )),
+)
+```
+
+数组是一个状态根；除非某个元素确实需要独立的生命周期和观察边界，否则不要为每个元素创建实例。对象字段也遵循同样原则：优先包住整体，而不是制造大量碎片化状态。
+
+详见 [`Reference`](./reference.md) 和 [`Memory`](./memory.md)。
+
+---
+
+## 直接修改 ref.get() / memory.get() 返回的对象
+
+**不推荐**
+
+```ts
+const ref = Reference({ a: 9 })
+const obj = ref.get()
+obj.a = 10
+```
+
+```ts
+const memory = Memory({ a: 9 })
+const obj = memory.get()
+obj.a = 10 // 绕过了 checker 和 onUpdated
+```
+
+**原因**
+
+`Reference` / `Memory` 只负责持有值；直接修改 `get()` 返回的对象不会经过 `mutate` / `update`：
+
+- 不会触发 `Memory` 的 checker 和通知；
+- 不会形成一次明确的状态更新；
+- 其他持有同一对象引用的代码会看到未受控的修改；
+- 破坏了“每次更新都通过 API”的一致性。
+
+**推荐**
+
+保持不可变更新，通过 `mutate` / `update` 替换为新对象：
+
+```ts
+const ref = Reference({ a: 9 })
+
+ref.mutate({
+  ...ref.get(),
+  a: 10,
+})
+```
+
+```ts
+const memory = Memory({ a: 9 })
+
+memory.update({
+  ...memory.get(),
+  a: 10,
+})
+```
+
+数组也使用新数组：
+
+```ts
+ref.mutate([...ref.get(), next])
+```
+
+详见 [`Reference`](./reference.md) 和 [`Memory`](./memory.md)。
+
+---
+
 ## Timer 创建后忘记 reset，或 fired 后继续 reset
 
 **不推荐**

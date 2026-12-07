@@ -70,12 +70,14 @@ describe('Reference', () => {
     expect(get()).toBe(2)
   })
 
-  test('Reference.tuple 返回可用的 getter 与 setter', () => {
-    const [get, mutate] = Reference.tuple(23)
+  test('Reference.tuple 返回 getter、mutate 与 Reference 实例', () => {
+    const [get, mutate, ref] = Reference.tuple(23)
 
     expect(get()).toBe(23)
+    expect(ref.get()).toBe(23)
     expectVoid(mutate(24))
     expect(get()).toBe(24)
+    expect(ref.get()).toBe(24)
   })
 
   test('类型契约：Reference 可直接作为 getter 与 updater 使用', () => {
