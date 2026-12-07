@@ -16,9 +16,10 @@
   - 没有监听器错误时返回 `{ scene: 'done' }`；
   - 有错误时返回 `{ scene: 'has_error', errors }`。
 - 旧的 `trigger` 会忽略监听器错误并通过 `console.warn` 提示；当前 `trigger` 不打印警告，错误按发生顺序收集到 `errors`。
-- `triggerCareError` 和 `SignalError` 已移除。需要遇到首个错误就停止时使用 `triggerWithFailfast`；它也返回 `TriggerResult`，调用方需要自行检查 `scene`，不会再自动抛出 `SignalError`。
-- 在监听器内重入触发同一个 `Signal` 会抛出 `SignalReentrancyError`，该错误会被外层触发收集。
-- 同一个函数不能重复注册到同一个 `Signal`；重复 `receive` 会抛出 `SignalDuplicateHandlerError`。取消监听后可以重新注册。
+- `triggerCareError` 已移除，监听器错误改为进入 `TriggerResult.errors`。需要遇到首个错误就停止时使用 `triggerWithFailfast`。
+- 当前 `SignalError` 是新的 Signal 使用错误类型，只用于重入和重复注册，不再用于包装监听器错误。
+- 在监听器内重入触发同一个 `Signal` 会抛出 `SignalError`，`scene` 为 `'reentrancy'`；该错误会被外层触发收集。
+- 同一个函数不能重复注册到同一个 `Signal`；重复 `receive` 会抛出 `SignalError`，`scene` 为 `'duplicate_handler'`。取消监听后可以重新注册。
 - `Signal.once` / `Signal.wait` 的用法保持不变。
 
 旧写法：
@@ -173,7 +174,7 @@ String(con.send('abc').handle) // ConveyorTask(desc=[[N/A]])
 
 `Memo` 从 `vait/legacy` 导出，行为和 API 保持，但源码移到 `src/legacy/memo.ts`，文档移到 [`docs/legacy/memo.md`](./legacy/memo.md)。新代码应使用 `Reference` / `Memory` / `Signal`。
 
-`ChangedSignal` 依赖 `Signal`，因此监听器错误的传播方式随 `Signal` 调整：4.3.0 通过 `triggerCareError` 抛出 `SignalError`；当前通过 `triggerWithFailfast` 抛出首个监听器的原始错误。捕获 `SignalError` 的代码需要按新行为调整。
+`ChangedSignal` 依赖 `Signal`，因此监听器错误的传播方式随 `Signal` 调整：4.3.0 通过 `triggerCareError` 抛出 `SignalError`；当前通过 `triggerWithFailfast` 抛出首个监听器的原始错误。捕获 4.3.0 旧 `SignalError` 的代码需要按新行为调整；当前同名 `SignalError` 只表示 Signal 使用错误，不包装监听器错误。
 
 ### CreateContext / Event
 

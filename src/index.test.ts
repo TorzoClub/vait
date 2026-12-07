@@ -5,8 +5,7 @@ import {
   nextMicrotask,
   Reference,
   Signal,
-  SignalDuplicateHandlerError,
-  SignalReentrancyError,
+  SignalError,
   type MemoryOptions,
   type MemoryChecker,
   type TriggerResult,
@@ -55,8 +54,13 @@ describe('public entry', () => {
     const result: TriggerResult = sig.trigger(7)
     expect(result).toEqual({ scene: 'done' })
     expect(received).toBe(7)
-    expect(new SignalReentrancyError('boom')).toBeInstanceOf(Error)
-    expect(new SignalDuplicateHandlerError('duplicate')).toBeInstanceOf(Error)
+    const signal_error = new SignalError({
+      scene: 'reentrancy',
+      message: 'boom',
+    })
+    expect(signal_error).toBeInstanceOf(Error)
+    expect(signal_error.name).toBe('SignalError')
+    expect(signal_error.scene).toBe('reentrancy')
     expect(typeof nextMicrotask).toBe('function')
   })
 })

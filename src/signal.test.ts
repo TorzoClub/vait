@@ -1,12 +1,28 @@
 import {
   Signal,
-  SignalDuplicateHandlerError,
-  SignalReentrancyError,
+  SignalError,
+  type SignalErrorScene,
 } from './signal'
 
 test('Signal', () => {
   const obj = Signal()
   expect(typeof obj).toBe('object')
+})
+
+test('SignalError 契约：name / scene / cause', () => {
+  const cause = new Error('cause')
+  const error = new SignalError({
+    scene: 'reentrancy',
+    message: 'boom',
+    cause,
+  })
+  const scene: SignalErrorScene = error.scene
+
+  expect(error).toBeInstanceOf(Error)
+  expect(error.name).toBe('SignalError')
+  expect(error.message).toBe('boom')
+  expect(scene).toBe('reentrancy')
+  expect(error.cause).toBe(cause)
 })
 
 test('Signal trigger', () => {
@@ -72,6 +88,9 @@ test('Signal trigger 收集全部错误并继续执行后续监听器', () => {
     scene: 'has_error',
     errors: [first_error, second_error],
   })
+  if (result.scene === 'has_error') {
+    expect(result.errors[0]).not.toBeInstanceOf(SignalError)
+  }
   expect(warn).not.toHaveBeenCalled()
 
   warn.mockRestore()
@@ -126,7 +145,11 @@ test('监听器内再次 trigger 会被重入保护，错误进入 result 且其
   expect(result.scene).toBe('has_error')
   if (result.scene === 'has_error') {
     expect(result.errors).toHaveLength(1)
-    expect(result.errors[0]).toBeInstanceOf(SignalReentrancyError)
+    expect(result.errors[0]).toBeInstanceOf(SignalError)
+    if (result.errors[0] instanceof SignalError) {
+      expect(result.errors[0].name).toBe('SignalError')
+      expect(result.errors[0].scene).toBe('reentrancy')
+    }
   }
 })
 
@@ -144,7 +167,10 @@ test('监听器内调用 triggerWithFailfast 同样被重入保护', () => {
   expect(calls).toBe(1)
   expect(result.scene).toBe('has_error')
   if (result.scene === 'has_error') {
-    expect(result.errors[0]).toBeInstanceOf(SignalReentrancyError)
+    expect(result.errors[0]).toBeInstanceOf(SignalError)
+    if (result.errors[0] instanceof SignalError) {
+      expect(result.errors[0].scene).toBe('reentrancy')
+    }
   }
 })
 
@@ -165,7 +191,10 @@ test('triggerWithFailfast 内重入时停止后续监听器', () => {
   expect(calls).toEqual(['first'])
   expect(result.scene).toBe('has_error')
   if (result.scene === 'has_error') {
-    expect(result.errors[0]).toBeInstanceOf(SignalReentrancyError)
+    expect(result.errors[0]).toBeInstanceOf(SignalError)
+    if (result.errors[0] instanceof SignalError) {
+      expect(result.errors[0].scene).toBe('reentrancy')
+    }
   }
 })
 
@@ -194,7 +223,18 @@ test('Signal receive 不允许重复注册同一个函数', () => {
   }
 
   sig.receive(handler)
-  expect(() => sig.receive(handler)).toThrow(SignalDuplicateHandlerError)
+  let duplicate_error: unknown
+  try {
+    sig.receive(handler)
+  } catch (error) {
+    duplicate_error = error
+  }
+
+  expect(duplicate_error).toBeInstanceOf(SignalError)
+  if (duplicate_error instanceof SignalError) {
+    expect(duplicate_error.name).toBe('SignalError')
+    expect(duplicate_error.scene).toBe('duplicate_handler')
+  }
 
   sig.trigger()
   expect(calls).toBe(1)

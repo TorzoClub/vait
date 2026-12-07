@@ -9,17 +9,17 @@ export type TriggerResult =
   | { scene: 'done' }
   | { scene: 'has_error', errors: unknown[] }
 
-export class SignalReentrancyError extends Error {
-  constructor(message: string) {
-    super(message)
-    this.name = 'SignalReentrancyError'
-  }
-}
+export type SignalErrorScene =
+  | 'reentrancy'
+  | 'duplicate_handler'
 
-export class SignalDuplicateHandlerError extends Error {
-  constructor(message: string) {
-    super(message)
-    this.name = 'SignalDuplicateHandlerError'
+export class SignalError extends Error {
+  name: 'SignalError'
+  scene: SignalErrorScene
+  constructor(opts: { scene: SignalErrorScene, message: string, cause?: unknown }) {
+    super(opts.message, { cause: opts.cause })
+    this.name = 'SignalError'
+    this.scene = opts.scene
   }
 }
 
@@ -45,7 +45,9 @@ export function Signal<P>(): Signal<P> {
   // trigger / triggerWithFailfast 共享同一个重入状态：在监听器内再次触发
   // 同一个 Signal 会被拦截，避免无限递归。
   const dispatch = ReentrancyGuard(
-    () => new SignalReentrancyError('Signal.trigger cannot be called reentrantly'),
+    () => new SignalError({
+      scene: 'reentrancy',
+      message: 'Signal.trigger cannot be called reentrantly' }),
     (mode: TriggerMode, payload: P): TriggerResult => {
       const handlers = getHandlers()
       const errors: unknown[] = []
@@ -77,7 +79,9 @@ export function Signal<P>(): Signal<P> {
     cancelReceive,
     receive(fn) {
       if (getHandlers().includes(fn)) {
-        throw new SignalDuplicateHandlerError('Signal.receive handler already registered')
+        throw new SignalError({
+          scene: 'duplicate_handler',
+          message: 'Signal.receive handler already registered' })
       } else {
         setHandlers(getHandlers().concat(fn))
         return () => cancelReceive(fn)

@@ -22,6 +22,21 @@ type TriggerResult =
   | { scene: 'done' }
   | { scene: 'has_error', errors: unknown[] }
 
+type SignalErrorScene =
+  | 'reentrancy'
+  | 'duplicate_handler'
+
+class SignalError extends Error {
+  name: 'SignalError'
+  scene: SignalErrorScene
+
+  constructor(opts: {
+    scene: SignalErrorScene
+    message: string
+    cause?: unknown
+  })
+}
+
 type Signal<P = void> = Readonly<{
   trigger: [P] extends [void]
     ? () => TriggerResult
@@ -37,7 +52,7 @@ type Signal<P = void> = Readonly<{
 
 | 成员 | 说明 |
 | --- | --- |
-| `receive(fn)` | 注册监听，返回取消函数；同一函数重复注册抛 `SignalDuplicateHandlerError` |
+| `receive(fn)` | 注册监听，返回取消函数；同一函数重复注册抛 `SignalError`，`scene = 'duplicate_handler'` |
 | `cancelReceive(fn)` | 按函数引用移除监听 |
 | `trigger(payload)` | 执行全部监听器，收集错误并返回结果 |
 | `triggerWithFailfast(payload)` | 遇到第一个错误即停止，后续监听器不再执行 |
@@ -54,16 +69,19 @@ type Signal<P = void> = Readonly<{
 同一个函数只能向同一个 `Signal` 注册一次：
 
 ```ts
-import { Signal, SignalDuplicateHandlerError } from 'vait'
+import { Signal, SignalError } from 'vait'
 
 const sig = Signal()
 const handler = () => {}
 sig.receive(handler)
 
 try {
-  sig.receive(handler) // 抛 SignalDuplicateHandlerError
+  sig.receive(handler) // 抛 SignalError
 } catch (err) {
-  console.log(err instanceof SignalDuplicateHandlerError) // true
+  if (err instanceof SignalError) {
+    console.log(err.name)  // SignalError
+    console.log(err.scene) // duplicate_handler
+  }
 }
 
 sig.cancelReceive(handler) // 取消后可以重新注册
@@ -86,26 +104,31 @@ const result = sig.trigger()
 - `trigger` 永远继续执行后续监听器；所有错误按发生顺序放进 `errors`。
 - `triggerWithFailfast` 遇到第一个错误就返回 `{ scene: 'has_error', errors: [error] }`，后续监听器不会执行。
 - 没有错误时两者都返回 `{ scene: 'done' }`。
-- `SignalError` 已移除：错误不再被包装，监听器抛出的原始值直接进入 `errors`。
+- 监听器错误不被包装：监听器抛出的原始值直接进入 `errors`。`SignalError` 只用于 Signal 使用错误（重入、重复注册），不会包装监听器错误。
 
 ## 重入保护
 
-同一个 `Signal` 在监听器执行期间再次触发（`trigger` 或 `triggerWithFailfast`）会被拦截，并抛 `SignalReentrancyError`：
+同一个 `Signal` 在监听器执行期间再次触发（`trigger` 或 `triggerWithFailfast`）会被拦截，并抛 `SignalError`，`scene = 'reentrancy'`：
 
 ```ts
-import { Signal, SignalReentrancyError } from 'vait'
+import { Signal, SignalError } from 'vait'
 
 const sig = Signal()
 sig.receive(() => {
-  sig.trigger() // SignalReentrancyError
+  sig.trigger() // 抛 SignalError(scene: 'reentrancy')
 })
 
 const result = sig.trigger()
-// result: { scene: 'has_error', errors: [SignalReentrancyError] }
+if (result.scene === 'has_error') {
+  const error = result.errors[0]
+  if (error instanceof SignalError) {
+    console.log(error.scene) // 'reentrancy'
+  }
+}
 ```
 
 - `trigger` 与 `triggerWithFailfast` 共享同一个重入状态，不能在 handler 内嵌套触发同一个 Signal。
-- 内层调用抛出的 `SignalReentrancyError` 会被外层触发当作 handler 错误收集，因此不会无限递归；在 `triggerWithFailfast` 下会立即停止后续监听器。
+- 内层调用抛出的 `SignalError` 会被外层触发当作 handler 错误收集，因此不会无限递归；在 `triggerWithFailfast` 下会立即停止后续监听器。
 - 重入保护是**同步**的；handler 结束后（例如异步回调中）再触发是允许的。
 
 ## Signal.once
