@@ -22,16 +22,46 @@ function TypedFunc<T extends FuncType, D, R>(
   return Object.assign(fn, { type })
 }
 
+/**
+ * Memo 的 getter。
+ *
+ * @stability legacy
+ */
 export type MemoGetter<D> = TypedFunc<'getter', void, D>
+/**
+ * Memo 的 setter。
+ *
+ * @stability legacy
+ */
 export type MemoSetter<D> = TypedFunc<'setter', D, void>
 type MemoBefore<D> = TypedFunc<'before', D, void>
 type MemoAfter<D> = TypedFunc<'after', D, void>
 
+/**
+ * Memo 的底层元组结构。
+ *
+ * @stability legacy
+ */
 export type MemoLike<D> = [ MemoGetter<D>, MemoSetter<D>, ...Array<MemoBefore<D> | MemoAfter<D>> ]
+/**
+ * Legacy 可观察状态容器。
+ *
+ * @stability legacy
+ */
 export type Memo<D> = Brand<MemoLike<D>, 'memo'>
 
+/**
+ * Memo 校验或生命周期错误。
+ *
+ * @stability legacy
+ */
 export class MemoError extends Error { }
 
+/**
+ * 创建 Legacy Memo。
+ *
+ * @stability legacy
+ */
 export const Memo = <D>(data: D): Memo<D> => {
   let is_running = false
   const setter = TypedFunc('setter', (new_data: D) => {
@@ -98,6 +128,11 @@ function initValidator<D>(validator: (i: D) => void | string) {
   }
 }
 
+/**
+ * 向 Memo 追加 before / after 钩子。
+ *
+ * @stability legacy
+ */
 export function appendTypedFunc<D>(
   memo: Memo<D>,
   typedFunc: MemoBefore<D> | MemoAfter<D>,
@@ -133,6 +168,11 @@ Memo.forward = <D>(from: Memo<D>, to: MemoLike<D>) => {
   return cancelForward
 }
 
+/**
+ * 为 Memo 附加校验能力。
+ *
+ * @stability legacy
+ */
 export const WithValidating = <D>(
   memo: MemoLike<D>,
   validator: (i: D) => void | string
@@ -148,6 +188,11 @@ export const WithValidating = <D>(
   return new_memo
 }
 
+/**
+ * 把 Memo 变更转发為 Signal。
+ *
+ * @stability legacy
+ */
 export const ChangedSignal = <D>(
   observer_memo: MemoLike<D>
 ) => {

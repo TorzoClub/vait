@@ -5,6 +5,11 @@ import { nextMicrotask } from '../next-microtask'
 import { Signal } from '../signal'
 import { concurrency } from './concurrency'
 
+/**
+ * Queue 相关错误。
+ *
+ * @stability legacy
+ */
 export class QueueError extends Error {}
 
 type TaskFunction<R> = () => Promise<R>
@@ -23,6 +28,11 @@ type QueueSignal = {
   ALL_DONE: Signal<void>
 }
 
+/**
+ * Legacy 任务队列。
+ *
+ * @stability legacy
+ */
 export type Queue = {
   getStatus: MemoGetter<QueueStatus>
   getTasks: MemoGetter<QueueTask[]>
@@ -33,10 +43,20 @@ export type Queue = {
   signal: undefined
 }
 
+/**
+ * 带信号的 Legacy 任务队列。
+ *
+ * @stability legacy
+ */
 export type QueueWithSignal = Omit<Queue, 'signal'> & {
   signal: QueueSignal
 }
 
+/**
+ * 带 payload 映射的 Legacy 任务队列。
+ *
+ * @stability legacy
+ */
 export type QueueWithPayload<P, Q extends (Queue | QueueWithSignal)> = Omit<Q, 'task'> & {
   getPayload: (taskFunc: TaskFunction<unknown>) => P
   task: AddTaskWithPayload<P>
@@ -44,6 +64,11 @@ export type QueueWithPayload<P, Q extends (Queue | QueueWithSignal)> = Omit<Q, '
   payload_map: WeakMap<QueueTask, P>
 }
 
+/**
+ * 给队列附加 payload 映射。
+ *
+ * @stability legacy
+ */
 export function WithPayload<P>(q: Queue): QueueWithPayload<P, Queue>
 export function WithPayload<P>(q: QueueWithSignal): QueueWithPayload<P, QueueWithSignal>
 export function WithPayload<P>(q: Queue | QueueWithSignal) {
@@ -73,6 +98,11 @@ export function WithPayload<P>(q: Queue | QueueWithSignal) {
   }
 }
 
+/**
+ * 创建 Queue 的信号集合。
+ *
+ * @stability legacy
+ */
 export function QueueSignal(): QueueSignal {
   return {
     WILL_PROCESS: Signal(),
@@ -83,6 +113,11 @@ export function QueueSignal(): QueueSignal {
   }
 }
 
+/**
+ * 创建一个不带信号的 Legacy 队列。
+ *
+ * @stability legacy
+ */
 export function Queue(): Queue
 export function Queue<S extends QueueSignal>(signal?: S): (
   [S] extends [void] ? Queue : QueueWithSignal
@@ -169,6 +204,11 @@ export function Queue<S extends void | QueueSignal>(signal?: S) {
   )
 }
 
+/**
+ * 向队列提交任务并返回结果 Promise。
+ *
+ * @stability legacy
+ */
 export function runTask<R>(
   queue: Queue | QueueWithSignal,
   taskFunc: TaskFunction<R>,

@@ -1,5 +1,10 @@
 import { ConcurrencyValve, concurrency } from './concurrency'
 
+/**
+ * 按并发上限映射集合，并保持结果顺序。
+ *
+ * @stability legacy
+ */
 export function concurrentMap<T, NT>(
   valve: ConcurrencyValve | number,
   list: T[],

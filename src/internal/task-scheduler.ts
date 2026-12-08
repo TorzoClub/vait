@@ -2,12 +2,22 @@ import { Memory } from "../memory"
 import { Reference } from "../reference"
 import { CheckNonNegativeLimit } from "./utils"
 
+/**
+ * 调度器使用的任务队列接口。
+ *
+ * @stability internal
+ */
 export type TaskQueue<T> = Readonly<{
   push(task: T): void
   size(): number
   take(): T
 }>
 
+/**
+ * 只负责队列、并发容量和 pump 的最小调度器。
+ *
+ * @stability internal
+ */
 export type TaskScheduler<T> = Readonly<{
   enqueue(task: T): void
   setCapacity(n: number): void
@@ -53,6 +63,8 @@ function FIFOQueue<T>(): TaskQueue<T> {
  *
  * queue 默认是内部 FIFO；Conveyor 这类需要自己排序/移除待处理项的使用方
  * 可以注入自己的队列。
+ *
+ * @stability internal
  */
 export function TaskScheduler<T>(
   init_capacity: number,

@@ -1,8 +1,18 @@
 import { Reference } from './reference'
 import { Wait } from './wait'
 
+/**
+ * Timer 的状态。
+ *
+ * @stability stable
+ */
 export type TimerState = 'idle' | 'running' | 'canceled' | 'fired'
 
+/**
+ * 有状态单次定时器实例。
+ *
+ * @stability stable
+ */
 export type Timer = Readonly<{
   reset(ms: number): void
   cancel(): void
@@ -18,6 +28,11 @@ function assertTimerDuration(ms: number) {
   }
 }
 
+/**
+ * 创建 Timer 实例；需要先调用 `reset(ms)` 才开始计时。
+ *
+ * @stability stable
+ */
 export function Timer(
   clock: () => number,
   onTimeout: () => void,
@@ -151,8 +166,17 @@ export function Timer(
   }
 }
 
+/**
+ * Timer 的静态便捷方法。
+ *
+ * @stability stable
+ */
 export namespace Timer {
-  /** 启动一次计时，返回取消函数。 */
+  /**
+   * 启动一次计时，返回取消函数。
+   *
+   * @stability stable
+   */
   export function timeout(
     time: number,
     callback: () => any,
@@ -162,7 +186,11 @@ export namespace Timer {
     return timer.cancel
   }
 
-  /** 等待指定时间后 resolve。 */
+  /**
+   * 等待指定时间后 resolve。
+   *
+   * @stability stable
+   */
   export function wait(time: number): Promise<void> {
     const [waiting, done] = Wait()
     timeout(time, done)

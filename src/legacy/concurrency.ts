@@ -4,6 +4,11 @@ import { Wait } from '../wait'
 
 const NONE_ERROR = Symbol('NONE_ERROR')
 
+/**
+ * 可动态调整的并发上限。
+ *
+ * @stability legacy
+ */
 export type ConcurrencyValve = {
   get(): number;
   set(v: number): void
@@ -40,6 +45,11 @@ concurrency.each = <T>(
   )
 )
 
+/**
+ * 用固定或可调并发上限依次执行异步任务。
+ *
+ * @stability legacy
+ */
 export async function concurrency<T>(
   valOrNum: ConcurrencyValve | number,
   iterator: IterableIterator<T>,

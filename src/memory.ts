@@ -1,15 +1,35 @@
 import { ReentrancyGuard } from './internal/utils'
 import { Reference } from './reference'
 
+/**
+ * Memory 写入前的校验函数。
+ *
+ * @stability stable
+ */
 export type MemoryChecker<V> = (v: V) => void
 
+/**
+ * Memory 更新成功后的回调。
+ *
+ * @stability stable
+ */
 export type MemoryUpdatedCallback<V> = (new_value: V) => void
 
+/**
+ * Memory 的构造选项。
+ *
+ * @stability stable
+ */
 export type MemoryOptions<V> = Readonly<{
   checker?: MemoryChecker<V>
   onUpdated?: MemoryUpdatedCallback<V>
 }>
 
+/**
+ * 带校验、更新通知和重入保护的观察状态。
+ *
+ * @stability stable
+ */
 export type Memory<V> = Readonly<{
   get(): V
   update(v: V): void
@@ -17,6 +37,11 @@ export type Memory<V> = Readonly<{
   watch(onUpdated: MemoryUpdatedCallback<V>): () => void
 }>
 
+/**
+ * Memory 更新期间发生重入时抛出的错误。
+ *
+ * @stability stable
+ */
 export class MemoryReenteredError extends Error {
   name: string = 'MemoryReenteredError'
   constructor(message: string, opts?: { cause?: unknown }) {
@@ -69,6 +94,11 @@ function MakeUpdate<V>(
   }
 }
 
+/**
+ * 创建 Memory；构造时会先用 checker 校验初始值。
+ *
+ * @stability stable
+ */
 export function Memory<V>(
   init_val: V,
   opts: MemoryOptions<V> = {},

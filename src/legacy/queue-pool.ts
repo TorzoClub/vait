@@ -3,6 +3,11 @@ import { Signal } from '../signal'
 import { Memo } from './memo'
 import { Wait } from '../wait'
 
+/**
+ * 按 ID 分组串行的 Legacy 队列池。
+ *
+ * @stability legacy
+ */
 export type QueuePool<ID, Payload> = {
   getQueue: (id: ID) => QueueWithPayload<Payload, QueueWithSignal>,
   hasQueue: (id: ID) => boolean,
@@ -19,6 +24,11 @@ type AddTaskNonePayload<ID> = (id: ID, func: () => Promise<void>) => void
 type AddTaskWithPayload<ID, Payload> = (id: ID, payload: Payload, func: () => Promise<void>) => void
 type AddTask<ID, Payload> = [Payload] extends [void] ? AddTaskNonePayload<ID> : AddTaskWithPayload<ID, Payload>
 
+/**
+ * 创建 QueuePool。
+ *
+ * @stability legacy
+ */
 export function QueuePool(): QueuePool<'You must be provide ID parameter', void>
 export function QueuePool<ID>(): QueuePool<ID, void>
 export function QueuePool<ID, Payload>(): QueuePool<ID, Payload>

@@ -12,19 +12,39 @@ import { TaskScheduler, type TaskQueue } from './internal/task-scheduler'
 
 const TASK_HANDLE_BRAND: unique symbol = Symbol('vait.TaskHandle')
 
+/**
+ * Conveyor 任务句柄。
+ *
+ * @stability stable
+ */
 export type TaskHandle = Readonly<{
   toString(): string
   toJSON(): never
   readonly [TASK_HANDLE_BRAND]: true
 }>
 
+/**
+ * 任务 retire 允许的 cause。
+ *
+ * @stability stable
+ */
 export type RetireCauseOf<C extends string> = C | 'default'
 
+/**
+ * 一次 retire 调用的结果。
+ *
+ * @stability stable
+ */
 export type RetireResult =
   | { scene: 'not_found' }
   | { scene: 'retired' }
   | { scene: 'in_processing' }
 
+/**
+ * 任务的当前状态。
+ *
+ * @stability stable
+ */
 export type TaskStatus =
   | 'waiting'
   | 'processing'
@@ -33,6 +53,11 @@ export type TaskStatus =
   | 'retired/in_waiting'
   | 'retired/in_processing'
 
+/**
+ * Conveyor 调度器的当前状态。
+ *
+ * @stability stable
+ */
 export type ConveyorState =
   | 'idle'
   | 'paused'
@@ -40,6 +65,11 @@ export type ConveyorState =
   | 'working/swamped'
   | 'working/in_paused'
 
+/**
+ * 任务最终结算结果。
+ *
+ * @stability stable
+ */
 export type ConveyorSendResult<ProcessorReturn, C extends string> =
   | Readonly<{ scene: 'done', return_value: ProcessorReturn }>
   | Readonly<{ scene: 'overflow' }>
@@ -47,35 +77,70 @@ export type ConveyorSendResult<ProcessorReturn, C extends string> =
   | Readonly<{ scene: 'retired/in_waiting', cause: RetireCauseOf<C> }>
   | Readonly<{ scene: 'retired/in_processing', cause: RetireCauseOf<C> }>
 
+/**
+ * Conveyor 中任务的只读视图。
+ *
+ * @stability stable
+ */
 export type Task<Payload> = Readonly<{
   handle: TaskHandle
   payload: Payload
   status: TaskStatus
 }>
 
+/**
+ * send 返回的任务句柄与结果 Promise。
+ *
+ * @stability stable
+ */
 export type SentTask<Result> = Readonly<{
   handle: TaskHandle
   getResult(): Promise<Result>
 }>
 
+/**
+ * 任务被 retire 时触发的信号。
+ *
+ * @stability stable
+ */
 export type RetireSignal<C extends string> = Signal<C> & Readonly<{
   getCause(): C | undefined
 }>
 
+/**
+ * 传给 processor 的处理选项。
+ *
+ * @stability stable
+ */
 export type ProcessorOptions<C extends string> = Readonly<{
   handle: TaskHandle
   retire_signal: RetireSignal<RetireCauseOf<C>>
 }>
 
+/**
+ * Conveyor 的业务处理函数。
+ *
+ * @stability stable
+ */
 export type Processor<Payload, ProcessorReturn, C extends string> = (
   payload: Payload,
   options: ProcessorOptions<C>,
 ) => Promise<ProcessorReturn>
 
+/**
+ * waiting 队列排序函数。
+ *
+ * @stability stable
+ */
 export type BacklogsSorter<Payload> = (
   current: readonly Task<Payload>[],
 ) => readonly Task<Payload>[]
 
+/**
+ * Conveyor 的公开实例接口。
+ *
+ * @stability stable
+ */
 export type ConveyorInstance<
   Payload,
   ProcessorReturn,
@@ -103,6 +168,11 @@ export type ConveyorInstance<
   backlogsSorting(sorter: BacklogsSorter<Payload>): void
 }>
 
+/**
+ * Conveyor 的参数、handle 或排序错误。
+ *
+ * @stability stable
+ */
 export class ConveyorError extends Error {
   constructor(message: string, opts: { cause?: unknown } = {}) {
     super(message, opts)
@@ -158,6 +228,11 @@ function toView<Payload, ProcessorReturn, C extends string>(
   })
 }
 
+/**
+ * 创建 Conveyor。
+ *
+ * @stability stable
+ */
 export function Conveyor<
   Payload,
   ProcessorReturn,
