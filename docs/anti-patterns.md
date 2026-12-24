@@ -189,6 +189,42 @@ await execute(async () => {
 
 ---
 
+## 在任务或排他回调里等待 runExclusive
+
+**不推荐**
+
+```ts
+const execute = Executor({ capacity: 1 })
+
+execute(async () => {
+  await execute.runExclusive(async () => {
+    await work()
+  })
+})
+```
+
+**原因**
+
+普通任务调用 `runExclusive` 时，排他段要等所有已接受的任务——包括当前任务自己——结束才开始；当前任务又在等排他段，因此会死锁。
+
+反过来，在排他回调内部再提交任务并等待，也会死锁。新提交的任务排在当前排他段后面，要等回调结束才能启动；回调却在等它。
+
+**推荐**
+
+从普通任务之外协调排他段，把独占期间要做的工作直接写在回调里。回调需要子任务时，等待独立 Executor 的任务，或不要在当前回调里等待同一个 Executor 的新任务：
+
+```ts
+const execute = Executor({ capacity: 1 })
+
+const result = await execute.runExclusive(async () => {
+  return doExclusiveWork() // 直接执行，不提交给同一个 Executor
+})
+```
+
+排他回调内部也不要 `await execute.waitIdle()`：回调本身正在执行，`waitIdle()` 会等待它结束。语义见 [`Executor.runExclusive`](./executor.md#runexclusive)。
+
+---
+
 ## 忽略 executor(task) 返回的 rejection
 
 **不推荐**

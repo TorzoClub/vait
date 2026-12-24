@@ -48,6 +48,7 @@ type Executor = (<R>(taskFunc: TaskFn<R>) => Promise<R>) & {
   getCapacity(): number
   setCapacity(n: number): void
   waitIdle(): Promise<void>
+  runExclusive<R>(fn: TaskFn<R>): Promise<R>
 }
 
 function Executor(options?: ExecutorOptions): Executor
@@ -115,15 +116,46 @@ await ex.waitIdle()
 console.log('all done')
 ```
 
-`waitIdle()` 等待当前 Executor 的 active 与 pending 都归零：
+`waitIdle()` 等待当前 Executor 真正进入空闲：active 与 pending 归零，并且没有等待或执行中的 `runExclusive`，也没有被排他段挡住的任务。
 
 - 已入队但还没开始的任务也会等待；
+- `runExclusive` 的等待、回调本身以及排在它后面的任务也会等待；
 - 任务失败不会让 `waitIdle()` reject，失败仍然通过各自返回的 Promise 处理；
 - 空闲时调用会立即 resolve；
 - 多个等待者可以同时等待；
 - 当前空闲后再提交的任务，不属于已经开始的 `waitIdle()` 等待范围。
 
-不要在正在执行的任务内部 `await executor.waitIdle()`：该任务本身也是 active，会等待自己结束，形成死锁。
+不要在正在执行的任务或 `runExclusive` 回调内部 `await executor.waitIdle()`：它们自己还在执行，`waitIdle()` 会等待自己结束，形成死锁。
+
+### runExclusive
+
+`runExclusive(fn)` 创建一个一次性的排他段：等调用前已经接受的任务全部结束，再执行回调；调用后提交的任务要等回调结束才能启动。
+
+```ts
+const execute = Executor({ capacity: 3 })
+
+const first = execute(async () => {
+  // A
+})
+
+const result = await execute.runExclusive(async () => {
+  // A 已经结束，这里不会与任何普通任务重叠
+  return 'snapshot'
+})
+```
+
+- **边界在调用时同步确定。** 调用前已经接受的普通任务，包括正在执行和仍在排队的任务，都会继续运行直到结算；全部结算后才调用 `fn`。调用之后提交的任务会进入下一段，即使有空闲槽位、即使之后提高 capacity 也不会提前启动。必须在调用 `runExclusive` 时直接建立边界，不能先 `await` 其他操作再调用。
+- **回调总是异步启动。** 即使没有前序任务，`fn` 也通过微任务调用，不在 `runExclusive` 的调用栈中同步执行。`fn` 不接收参数，可以同步返回或返回 Promise。
+- **`fn` 不是普通任务。** 它不经过并发队列，不占 capacity 槽位，没有 TaskHandle。返回的 Promise 直接采用 `fn` 的返回值；同步抛错和 rejected Promise 都会以原始错误 reject。
+- **失败不改变闸门。** 前序普通任务失败仍然算结算，不阻挡 `runExclusive`；`fn` 抛错或 reject 后，已经排在后面的任务仍会正常执行。`runExclusive` 不提供回滚，回调执行到一半失败时，之前发生的修改不会撤销。
+- **多次调用按顺序串行。** 第二个 `runExclusive` 要等第一个完成；两次调用之间提交的普通任务位于第一个排他段之后、第二个排他段之前。回调里不等待地再次调用 `runExclusive` 也只会继续排在队尾，不会插队；在回调里等待它仍会死锁，见下文。
+- **它与 capacity 相互独立。** 闸门不会修改 capacity，也不会临时提高或恢复它。如果 capacity 为 0 且前序还有等待任务，`runExclusive` 只能等 capacity 恢复；如果前序已经清空，回调本身不占槽位，capacity 为 0 时仍可执行。回调期间修改 capacity 会保留到之后生效。
+- **返回 Promise 结算时闸门已经打开。** 实现会先推进到后面的任务，再结算 `runExclusive` 的返回 Promise，所以 `await runExclusive()` 恢复时，后面的普通任务可能已经启动。所有必须独占执行的工作都要放进 `fn`；`await` 之后的代码不属于排他段。
+- **等待集合在调用时固定。** 它等的是调用时已经接受的整组任务，不只是正在执行的任务；新提交的任务不会扩大等待集合，因此持续提交不会让已经调用的 `runExclusive` 一直等不到执行。
+
+排他段只针对同一个 Executor 接受的普通任务。它不会暂停其他 Executor，也不包含调用方在普通任务结果 Promise 上附加的后续处理。调用一旦发生就已经排队：外部用超时放弃等待不会取消它，回调之后仍可能执行；如果前序任务或回调永远不 settle，后续工作也会一直等待。
+
+不要在普通任务里调用并 `await` 同一个 Executor 的 `runExclusive`，也不要在回调里 `await` 同一个 Executor 提交的任务，两者都会形成死锁。详见[反模式与误用](./anti-patterns.md)。
 
 ---
 
@@ -144,6 +176,7 @@ FIFO 队列
 - 默认串行；
 - 任务开始时按调用顺序从队头取；
 - 每个任务完成后立即尝试启动后续任务；
+- `runExclusive` 把调用前的任务封成前序段，让后续任务在回调结束前保持不可派发；`fn` 本身不占并发槽位；
 - Executor 不保存任务队列的可观测句柄，也不提供取消接口。
 
 ---
@@ -181,6 +214,7 @@ await execute(async () => {
 | retire / retire_signal | 不支持 | 支持 |
 | backlogsSorting | 不支持 | 支持 |
 | cleanup | 不支持 | 支持 |
+| 一次性的排他段 | `runExclusive()` | 暂不支持 |
 | 内置 timeout | 不支持 | 不支持，需自行组合 |
 
 选择建议：

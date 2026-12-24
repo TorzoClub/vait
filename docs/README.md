@@ -27,7 +27,7 @@
 | --- | --- | --- |
 | 入门 | [安装与调用](./getting-started.md) | 环境、安装、引入、构建 |
 | Stable API | [基础异步原语](./primitives.md) | `OuterPromise`、`Wait`、`nextMicrotask` |
-| Stable API | [批量执行：Executor](./executor.md) | capacity、FIFO、错误隔离、`waitIdle` |
+| Stable API | [批量执行：Executor](./executor.md) | capacity、FIFO、错误隔离、`waitIdle`、`runExclusive` |
 | Stable API | [定时器：Timer](./timer.md) | 实例 API、`Timer.wait`、`Timer.timeout` |
 | Stable API | [信号：Signal](./signal.md) | 订阅、`once`、`wait`、触发结果 |
 | Stable API | [可变引用：Reference](./reference.md) | raw 写入 |
